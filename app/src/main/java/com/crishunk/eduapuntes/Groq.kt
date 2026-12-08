@@ -1,0 +1,128 @@
+package com.crishunk.eduapuntes
+
+import android.content.Context
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Ajustes guardados en el teléfono */
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
+
+    var apiKey: String
+        get() = sp.getString("apiKey", "") ?: ""
+        set(v) = sp.edit().putString("apiKey", v.trim()).apply()
+
+    var modeloTexto: String
+        get() = sp.getString("modeloTexto", MODELO_TEXTO) ?: MODELO_TEXTO
+        set(v) = sp.edit().putString("modeloTexto", v.trim().ifBlank { MODELO_TEXTO }).apply()
+
+    var modeloVoz: String
+        get() = sp.getString("modeloVoz", MODELO_VOZ) ?: MODELO_VOZ
+        set(v) = sp.edit().putString("modeloVoz", v.trim().ifBlank { MODELO_VOZ }).apply()
+
+    /** Procesar solas las clases nuevas en cuanto haya Wi-Fi (al llegar a casa) */
+    var autoWifi: Boolean
+        get() = sp.getBoolean("autoWifi", true)
+        set(v) = sp.edit().putBoolean("autoWifi", v).apply()
+
+    /** Tareas marcadas como hechas */
+    var tareasHechas: Set<String>
+        get() = sp.getStringSet("hechas", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("hechas", v).apply()
+
+    companion object {
+        const val MODELO_TEXTO = "openai/gpt-oss-120b"
+        const val MODELO_VOZ = "whisper-large-v3-turbo"
+    }
+}
+
+class ErrorClave(msg: String) : IOException(msg)
+
+/** Cliente de la API gratuita de Groq (compatible con OpenAI). */
+class Groq(private val prefs: Prefs) {
+
+    private val base = "https://api.groq.com/openai/v1"
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .writeTimeout(180, TimeUnit.SECONDS)
+        .build()
+
+    /** [contexto]: final de lo ya transcrito, para que Whisper no corte palabras entre trozos. */
+    /**
+     * Transcribe y regresa también los segmentos con tiempo.
+     * [desfase]: segundos que se suman (cuando el audio viene partido en trozos).
+     */
+    fun transcribir(wav: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>> {
+        val b = MultipartBody.Builder().setType(MultipartBody.FORM)
+            .addFormDataPart("file", wav.name, wav.asRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("model", prefs.modeloVoz)
+            .addFormDataPart("language", "es")
+            .addFormDataPart("response_format", "verbose_json")
+            .addFormDataPart("temperature", "0")
+        if (contexto.isNotBlank()) b.addFormDataPart("prompt", contexto.takeLast(200))
+        val req = Request.Builder().url("$base/audio/transcriptions")
+            .header("Authorization", "Bearer ${prefs.apiKey}")
+            .post(b.build()).build()
+        val j = JSONObject(enviar(req))
+        val arr = j.optJSONArray("segments") ?: JSONArray()
+        val segs = (0 until arr.length()).map { i ->
+            val s = arr.getJSONObject(i)
+            Segmento(s.optDouble("start") + desfase, s.optDouble("end") + desfase, s.optString("text").trim())
+        }
+        return j.optString("text").trim() to segs
+    }
+
+    fun chat(prompt: String, maxTokens: Int = 4096): String {
+        val j = JSONObject()
+            .put("model", prefs.modeloTexto)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("temperature", 0.3)
+            .put("max_completion_tokens", maxTokens)
+        if (prefs.modeloTexto.startsWith("openai/gpt-oss")) j.put("reasoning_effort", "low")
+        val req = Request.Builder().url("$base/chat/completions")
+            .header("Authorization", "Bearer ${prefs.apiKey}")
+            .post(j.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        return JSONObject(enviar(req))
+            .getJSONArray("choices").getJSONObject(0)
+            .getJSONObject("message").optString("content").trim()
+    }
+
+    /** Envía con reintentos: si Groq dice "espera" (límite gratuito, 429) se espera y se reintenta. */
+    private fun enviar(req: Request): String {
+        if (prefs.apiKey.isBlank()) throw ErrorClave("Falta tu clave de Groq. Ponla en Ajustes.")
+        var intento = 0
+        while (true) {
+            http.newCall(req).execute().use { r ->
+                val txt = r.body?.string().orEmpty()
+                when {
+                    r.isSuccessful -> return txt
+                    r.code == 401 -> throw ErrorClave("La clave de Groq no es válida. Revísala en Ajustes.")
+                    (r.code == 429 || r.code >= 500) && intento < 6 -> {
+                        val espera = r.header("retry-after")?.toDoubleOrNull()?.toLong() ?: 20L
+                        Thread.sleep((espera.coerceIn(2, 90)) * 1000)
+                        intento++
+                    }
+                    else -> throw IOException("Groq respondió ${r.code}: ${mensaje(txt)}")
+                }
+            }
+        }
+    }
+
+    private fun mensaje(txt: String) = try {
+        JSONObject(txt).getJSONObject("error").getString("message")
+    } catch (e: Exception) {
+        txt.take(200)
+    }
+}

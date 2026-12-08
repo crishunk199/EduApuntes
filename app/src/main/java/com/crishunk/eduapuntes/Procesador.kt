@@ -1,0 +1,210 @@
+package com.crishunk.eduapuntes
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Estado del procesamiento, para mostrarlo en la app */
+object Progreso {
+    val claseId = MutableStateFlow<String?>(null)
+    val mensaje = MutableStateFlow("")
+    val error = MutableStateFlow<String?>(null)
+    /** Aumenta cada vez que termina una clase, para refrescar las pantallas */
+    val terminadas = MutableStateFlow(0)
+}
+
+enum class Accion { TODO, TRANSCRIBIR, ORGANIZAR, RAPIDO }
+
+/**
+ * TODO: Whisper transcribe el audio completo + la IA organiza.
+ * TRANSCRIBIR: solo la transcripción buena.
+ * ORGANIZAR: reorganiza con la transcripción que ya existe.
+ * RAPIDO: organiza con el texto que se reconoció en clase, sin subir el audio (gasta pocos datos).
+ */
+class Procesador(private val ctx: Context) {
+
+    companion object {
+        private val lock = Mutex()
+        private const val CANAL = "procesamiento"
+
+        /** Al terminar una clase: se procesa sola en cuanto haya Wi-Fi */
+        fun encolarAutomatico(ctx: Context) = encolar(ctx, null, Accion.TODO, soloWifi = true, nombre = "auto-wifi",
+            politica = ExistingWorkPolicy.KEEP)
+
+        /** Botones de la app: con cualquier conexión */
+        fun encolar(
+            ctx: Context, claseId: String?, accion: Accion,
+            soloWifi: Boolean = false, nombre: String = "manual",
+            politica: ExistingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+        ) {
+            val datos = Data.Builder().putString("accion", accion.name)
+            if (claseId != null) datos.putString("id", claseId)
+            val req = OneTimeWorkRequestBuilder<ProcesarWorker>()
+                .setInputData(datos.build())
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(if (soloWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                        .build()
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(ctx).enqueueUniqueWork(nombre, politica, req)
+        }
+    }
+
+    private val repo = Repo(ctx)
+    private val groq = Groq(Prefs(ctx))
+    private val organizer = Organizer(groq)
+
+    suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
+        when (accion) {
+            Accion.TODO -> { transcribir(c); organizar(c, c.transcripcion.readText()) }
+            Accion.TRANSCRIBIR -> transcribir(c)
+            Accion.ORGANIZAR -> organizar(c, mejorTexto(c))
+            Accion.RAPIDO -> organizar(c, if (c.envivo.exists()) c.envivo.readText() else "")
+        }
+    }
+
+    private fun mejorTexto(c: Clase) = when {
+        c.transcripcion.exists() -> c.transcripcion.readText()
+        c.envivo.exists() -> c.envivo.readText()
+        else -> ""
+    }
+
+    private fun transcribir(c: Clase) {
+        if (!c.audio.exists()) throw IOException("Esta clase no tiene audio.")
+        val carpeta = File(c.dir, "partes")
+        val minutos = 10
+        val partes = Wav.partir(c.audio, carpeta, minutos)
+        if (partes.isEmpty()) throw IOException("El audio está vacío.")
+        val sb = StringBuilder()
+        val segs = mutableListOf<Segmento>()
+        partes.forEachIndexed { i, p ->
+            Progreso.mensaje.value = "Transcribiendo parte ${i + 1} de ${partes.size}…"
+            val (t, s) = groq.transcribir(p, sb.toString(), desfase = i * minutos * 60.0)
+            if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else " ").append(t)
+            segs += s
+        }
+        carpeta.deleteRecursively()
+        if (sb.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
+        c.transcripcion.writeText(sb.toString())
+        Segmentos.guardar(c, segs)
+    }
+
+    /** Texto de los marcadores para la IA: lo que se dijo alrededor de cada uno */
+    private fun textoMarcas(c: Clase): String {
+        val segs = Segmentos.leer(c)
+        return Marcas.leer(c).joinToString("\n") { m ->
+            val dicho = if (segs.isNotEmpty()) Segmentos.alrededor(segs, m.seg) else m.contexto
+            "- ${m.tipo.name} (min ${m.seg / 60}): \"${dicho.take(600)}\""
+        }
+    }
+
+    private fun organizar(c: Clase, texto: String) {
+        if (texto.isBlank()) throw IOException("No hay texto para organizar todavía.")
+        val md = organizer.organizar(c, texto, textoMarcas(c)) { Progreso.mensaje.value = it }
+        c.apuntes.writeText(md)
+    }
+
+    suspend fun lote(ids: List<String>?, accion: Accion): Int = lock.withLock {
+        // Si no se pidió una clase concreta: todas las que tienen audio y aún no tienen apuntes
+        val lista = ids?.mapNotNull { repo.clase(it) } ?: repo.clases().filter { it.pendiente }.reversed()
+        var hechas = 0
+        for (c0 in lista) {
+            val c = repo.clase(c0.id) ?: continue
+            if (ids == null && !c.pendiente) continue
+            Progreso.claseId.value = c.id
+            Progreso.mensaje.value = "Preparando ${c.materia}…"
+            try {
+                ejecutar(c, accion)
+                hechas++
+                Progreso.terminadas.value++
+            } finally {
+                Progreso.claseId.value = null
+                Progreso.mensaje.value = ""
+            }
+        }
+        hechas
+    }
+
+    fun avisoForeground(): ForegroundInfo {
+        val n = notificacion("Organizando tus apuntes…", progreso = true)
+        return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        else ForegroundInfo(2, n)
+    }
+
+    fun avisarListos(n: Int) {
+        if (n <= 0) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.notify(3, notificacion(if (n == 1) "Tus apuntes están listos" else "$n clases con apuntes listos", progreso = false))
+    }
+
+    private fun notificacion(titulo: String, progreso: Boolean): Notification {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CANAL, "Organizar apuntes", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(
+            ctx, 1, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Builder(ctx, CANAL)
+            .setContentTitle(titulo)
+            .setSmallIcon(android.R.drawable.ic_menu_edit)
+            .setContentIntent(open)
+            .setOngoing(progreso)
+            .setAutoCancel(!progreso)
+            .apply { if (progreso) setProgress(0, 0, true) }
+            .build()
+    }
+}
+
+class ProcesarWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+
+    override suspend fun doWork(): Result {
+        val p = Procesador(applicationContext)
+        try {
+            setForeground(p.avisoForeground())
+        } catch (e: Exception) {
+            // Algunos sistemas no dejan iniciarlo en segundo plano; seguimos de todos modos
+        }
+        val accion = Accion.valueOf(inputData.getString("accion") ?: Accion.TODO.name)
+        val ids = inputData.getString("id")?.let { listOf(it) }
+        return try {
+            val n = p.lote(ids, accion)
+            p.avisarListos(n)
+            Result.success()
+        } catch (e: ErrorClave) {
+            Progreso.error.value = e.message
+            Result.failure()
+        } catch (e: java.net.UnknownHostException) {
+            Result.retry()   // se fue el internet: reintenta solo más tarde
+        } catch (e: java.net.SocketTimeoutException) {
+            Result.retry()
+        } catch (e: Exception) {
+            Progreso.error.value = e.message ?: e.toString()
+            Result.failure()
+        }
+    }
+}
