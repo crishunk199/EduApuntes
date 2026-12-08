@@ -88,6 +88,7 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
     var mVoz by remember { mutableStateOf(vm.prefs.modeloVoz) }
     var auto by remember { mutableStateOf(vm.prefs.autoWifi) }
     var prueba by remember { mutableStateOf("") }
+    var diag by remember { mutableStateOf("") }
     fun abrir(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     Scaffold(topBar = { BarraMenu("Ajustes", abrirMenu) }) { pad ->
@@ -134,8 +135,18 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                     prueba = "Probando…"
                     vm.probarIA(proveedor, gKey, gModelo, clave) { prueba = it }
                 }) { Text("Probar") }
-                Text(prueba, style = MaterialTheme.typography.bodySmall,
-                    color = if (prueba.startsWith("✗")) MaterialTheme.colorScheme.error else Color.Unspecified)
+                OutlinedButton(onClick = {
+                    diag = "Revisando…"
+                    vm.diagnosticar(proveedor, gKey, gModelo, clave) { diag = it }
+                }) { Text("Diagnosticar conexión") }
+            }
+            if (prueba.isNotBlank()) Text(prueba, style = MaterialTheme.typography.bodySmall,
+                color = if (prueba.startsWith("✗")) MaterialTheme.colorScheme.error else Color.Unspecified)
+            if (diag.isNotBlank()) Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(diag, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { compartir(ctx, "Diagnóstico EduApuntes", diag) }) { Text("Copiar / compartir resultado") }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
