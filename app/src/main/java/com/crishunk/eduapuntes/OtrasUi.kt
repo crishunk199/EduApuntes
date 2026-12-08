@@ -80,11 +80,15 @@ private object UltimaBusqueda { var texto by mutableStateOf("") }
 @Composable
 fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
     val ctx = LocalContext.current
+    var proveedor by remember { mutableStateOf(vm.prefs.proveedor) }
+    var gKey by remember { mutableStateOf(vm.prefs.geminiKey) }
+    var gModelo by remember { mutableStateOf(vm.prefs.geminiModelo) }
     var clave by remember { mutableStateOf(vm.prefs.apiKey) }
     var mTexto by remember { mutableStateOf(vm.prefs.modeloTexto) }
     var mVoz by remember { mutableStateOf(vm.prefs.modeloVoz) }
     var auto by remember { mutableStateOf(vm.prefs.autoWifi) }
     var prueba by remember { mutableStateOf("") }
+    fun abrir(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     Scaffold(topBar = { BarraMenu("Ajustes", abrirMenu) }) { pad ->
         Column(
@@ -104,16 +108,32 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             HorizontalDivider()
-            Titulo("IA para organizar (Groq, gratis)")
-            Text("1. Entra a console.groq.com y crea una cuenta (no pide tarjeta).\n2. Ve a «API Keys» → «Create API Key».\n3. Cópiala y pégala aquí.",
-                style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(onClick = {
-                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.groq.com/keys")))
-            }) { Text("Abrir console.groq.com") }
-            OutlinedTextField(clave, { clave = it }, label = { Text("API key (gsk_…)") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Titulo("IA para organizar (gratis)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = proveedor == "gemini", onClick = { proveedor = "gemini"; prueba = "" },
+                    label = { Text("Google Gemini") })
+                FilterChip(selected = proveedor == "groq", onClick = { proveedor = "groq"; prueba = "" },
+                    label = { Text("Groq") })
+            }
+
+            if (proveedor == "gemini") {
+                Text("1. Abre Google AI Studio y entra con tu cuenta de Google.\n2. Toca «Create API key» (o «Crear clave de API»).\n3. Cópiala y pégala aquí.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { abrir("https://aistudio.google.com/apikey") }) { Text("Abrir Google AI Studio") }
+                OutlinedTextField(gKey, { gKey = it }, label = { Text("Clave de Gemini (AIza…)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            } else {
+                Text("1. Entra a console.groq.com y crea una cuenta (no pide tarjeta).\n2. Ve a «API Keys» → «Create API Key».\n3. Cópiala y pégala aquí.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { abrir("https://console.groq.com/keys") }) { Text("Abrir console.groq.com") }
+                OutlinedTextField(clave, { clave = it }, label = { Text("Clave de Groq (gsk_…)") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { prueba = "Probando…"; vm.probarClave(clave) { prueba = it } }) { Text("Probar") }
+                OutlinedButton(onClick = {
+                    prueba = "Probando…"
+                    vm.probarIA(proveedor, gKey, gModelo, clave) { prueba = it }
+                }) { Text("Probar") }
                 Text(prueba, style = MaterialTheme.typography.bodySmall,
                     color = if (prueba.startsWith("✗")) MaterialTheme.colorScheme.error else Color.Unspecified)
             }
@@ -128,12 +148,21 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
 
             HorizontalDivider()
             Titulo("Modelos (avanzado)")
-            Text("Si Groq retira un modelo, cámbialo por otro de console.groq.com/docs/models.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(mTexto, { mTexto = it }, label = { Text("Modelo para organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(mVoz, { mVoz = it }, label = { Text("Modelo para transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (proveedor == "gemini") {
+                Text("«gemini-flash-latest» se actualiza solo al modelo Flash más nuevo. Cámbialo solo si Google lo retira.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(gModelo, { gModelo = it }, label = { Text("Modelo de Gemini") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            } else {
+                Text("Si Groq retira un modelo, cámbialo por otro de console.groq.com/docs/models.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(mTexto, { mTexto = it }, label = { Text("Modelo para organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(mVoz, { mVoz = it }, label = { Text("Modelo para transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
 
-            Button(onClick = { vm.guardarAjustes(clave, mTexto, mVoz, auto) }, modifier = Modifier.fillMaxWidth()) { Text("Guardar") }
+            Button(
+                onClick = { vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Guardar") }
         }
     }
 }

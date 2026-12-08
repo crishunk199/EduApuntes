@@ -48,7 +48,7 @@ fun HoyScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             if (!vm.tieneClave) item {
-                Aviso("Configura tu clave gratuita de Groq",
+                Aviso("Configura tu IA gratuita",
                     "La necesitas para que la IA organice tus apuntes en casa. Para grabar no hace falta.") {
                     vm.pantalla = Pantalla.Ajustes
                 }

@@ -29,6 +29,22 @@ class Prefs(ctx: Context) {
         get() = sp.getString("modeloVoz", MODELO_VOZ) ?: MODELO_VOZ
         set(v) = sp.edit().putString("modeloVoz", v.trim().ifBlank { MODELO_VOZ }).apply()
 
+    /** "gemini" o "groq" */
+    var proveedor: String
+        get() = sp.getString("proveedor", "gemini") ?: "gemini"
+        set(v) = sp.edit().putString("proveedor", v).apply()
+
+    var geminiKey: String
+        get() = sp.getString("geminiKey", "") ?: ""
+        set(v) = sp.edit().putString("geminiKey", v.trim()).apply()
+
+    var geminiModelo: String
+        get() = sp.getString("geminiModelo", MODELO_GEMINI) ?: MODELO_GEMINI
+        set(v) = sp.edit().putString("geminiModelo", v.trim().ifBlank { MODELO_GEMINI }).apply()
+
+    /** ¿Hay clave para la IA elegida? */
+    val listo: Boolean get() = if (proveedor == "groq") apiKey.isNotBlank() else geminiKey.isNotBlank()
+
     /** Procesar solas las clases nuevas en cuanto haya Wi-Fi (al llegar a casa) */
     var autoWifi: Boolean
         get() = sp.getBoolean("autoWifi", true)
@@ -42,13 +58,29 @@ class Prefs(ctx: Context) {
     companion object {
         const val MODELO_TEXTO = "openai/gpt-oss-120b"
         const val MODELO_VOZ = "whisper-large-v3-turbo"
+        /** Alias que Google actualiza solo al modelo Flash más nuevo */
+        const val MODELO_GEMINI = "gemini-flash-latest"
     }
 }
 
 class ErrorClave(msg: String) : IOException(msg)
 
+/** Lo que la app necesita de cualquier IA */
+interface IA {
+    val nombre: String
+    /** Minutos de audio por petición (según el límite de tamaño del proveedor) */
+    val minutosPorParte: Int
+    fun transcribir(wav: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>>
+    fun chat(prompt: String, maxTokens: Int = 4096): String
+}
+
+fun crearIA(prefs: Prefs): IA = if (prefs.proveedor == "groq") Groq(prefs) else Gemini(prefs)
+
 /** Cliente de la API gratuita de Groq (compatible con OpenAI). */
-class Groq(private val prefs: Prefs) {
+class Groq(private val prefs: Prefs) : IA {
+
+    override val nombre = "Groq"
+    override val minutosPorParte = 10
 
     private val base = "https://api.groq.com/openai/v1"
 
@@ -63,7 +95,7 @@ class Groq(private val prefs: Prefs) {
      * Transcribe y regresa también los segmentos con tiempo.
      * [desfase]: segundos que se suman (cuando el audio viene partido en trozos).
      */
-    fun transcribir(wav: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>> {
+    override fun transcribir(wav: File, contexto: String, desfase: Double): Pair<String, List<Segmento>> {
         val b = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", wav.name, wav.asRequestBody("audio/wav".toMediaType()))
             .addFormDataPart("model", prefs.modeloVoz)
@@ -83,7 +115,7 @@ class Groq(private val prefs: Prefs) {
         return j.optString("text").trim() to segs
     }
 
-    fun chat(prompt: String, maxTokens: Int = 4096): String {
+    override fun chat(prompt: String, maxTokens: Int): String {
         val j = JSONObject()
             .put("model", prefs.modeloTexto)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))

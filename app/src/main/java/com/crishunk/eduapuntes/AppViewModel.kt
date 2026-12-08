@@ -33,7 +33,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var pantalla by mutableStateOf<Pantalla>(Pantalla.Hoy)
     var error by mutableStateOf<String?>(null)
     var version by mutableStateOf(0); private set
-    var tieneClave by mutableStateOf(prefs.apiKey.isNotBlank()); private set
+    var tieneClave by mutableStateOf(prefs.listo); private set
     var modeloListo by mutableStateOf(ModeloVoz.listo(app)); private set
     var descarga by mutableStateOf<Int?>(null); private set
     var hechas by mutableStateOf(prefs.tareasHechas); private set
@@ -113,14 +113,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun guia(m: Materia): String? = repo.guia(m.id).takeIf { it.exists() }?.readText()
 
     fun generarGuia(m: Materia) {
-        if (!tieneClave) { error = "Primero pon tu clave gratuita de Groq en Ajustes."; return }
+        if (!tieneClave) { error = "Primero configura tu IA gratuita (Gemini o Groq) en Ajustes."; return }
         if (guiaDe != null) return
         guiaDe = m.id
         guiaProgreso = "Preparando…"
         viewModelScope.launch {
             try {
                 val md = withContext(Dispatchers.IO) {
-                    Guias(Groq(prefs)).generar(m, repo.clasesDe(m.id)) { p -> viewModelScope.launch { guiaProgreso = p } }
+                    Guias(crearIA(prefs)).generar(m, repo.clasesDe(m.id)) { p -> viewModelScope.launch { guiaProgreso = p } }
                 }
                 withContext(Dispatchers.IO) { repo.guia(m.id).writeText(md) }
                 version++
@@ -152,12 +152,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun procesar(c: Clase, accion: Accion) {
-        if (!tieneClave) { error = "Primero pon tu clave gratuita de Groq en Ajustes."; return }
+        if (!tieneClave) { error = "Primero configura tu IA gratuita (Gemini o Groq) en Ajustes."; return }
         Procesador.encolar(getApplication(), c.id, accion)
     }
 
     fun procesarPendientes() {
-        if (!tieneClave) { error = "Primero pon tu clave gratuita de Groq en Ajustes."; return }
+        if (!tieneClave) { error = "Primero configura tu IA gratuita (Gemini o Groq) en Ajustes."; return }
         Procesador.encolar(getApplication(), null, Accion.TODO)
     }
 
@@ -194,21 +194,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /* ------------------------------- Ajustes ------------------------------ */
 
-    fun guardarAjustes(clave: String, modeloTexto: String, modeloVoz: String, autoWifi: Boolean) {
+    fun guardarAjustes(
+        proveedor: String, geminiKey: String, geminiModelo: String,
+        clave: String, modeloTexto: String, modeloVoz: String, autoWifi: Boolean,
+    ) {
+        prefs.proveedor = proveedor
+        prefs.geminiKey = geminiKey
+        prefs.geminiModelo = geminiModelo
         prefs.apiKey = clave
         prefs.modeloTexto = modeloTexto
         prefs.modeloVoz = modeloVoz
         prefs.autoWifi = autoWifi
-        tieneClave = prefs.apiKey.isNotBlank()
+        tieneClave = prefs.listo
         if (autoWifi && tieneClave && repo.clases().any { it.pendiente }) Procesador.encolarAutomatico(getApplication())
         pantalla = Pantalla.Hoy
     }
 
-    fun probarClave(clave: String, onResultado: (String) -> Unit) {
+    /** Guarda temporalmente lo escrito y prueba la conexión con la IA elegida */
+    fun probarIA(proveedor: String, geminiKey: String, geminiModelo: String, clave: String, onResultado: (String) -> Unit) {
+        prefs.proveedor = proveedor
+        prefs.geminiKey = geminiKey
+        prefs.geminiModelo = geminiModelo
         prefs.apiKey = clave
+        tieneClave = prefs.listo
         viewModelScope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { Groq(prefs).chat("Responde solo: listo", 50) } }
-            onResultado(r.fold({ "✓ Conexión correcta con Groq" }, { "✗ ${it.message}" }))
+            val ia = crearIA(prefs)
+            val r = withContext(Dispatchers.IO) { runCatching { ia.chat("Responde solo con la palabra: listo", 50) } }
+            onResultado(r.fold({ "✓ Conexión correcta con ${ia.nombre}" }, { "✗ ${it.message}" }))
         }
     }
 

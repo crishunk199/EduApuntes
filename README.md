@@ -1,6 +1,6 @@
 # EduApuntes
 
-App de Android para grabar tus clases por materia, ver en vivo lo que se está grabando y, al llegar a casa, que una IA gratuita (Groq) te organice los apuntes.
+App de Android para grabar tus clases por materia, ver en vivo lo que se está grabando y, al llegar a casa, que una IA gratuita (Google Gemini o Groq) te organice los apuntes.
 
 ## Cómo se usa
 1. **Menú ☰ → Agregar y editar materias:** das de alta las materias del semestre, con nombre, semestre y color.
@@ -34,12 +34,12 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 2. Ve a **Actions → Compilar APK → Artifacts** y descarga `EduApuntes-apk`. Instálalo.
 3. En la app, ☰ → **Ajustes**:
    - **Descargar modelo de voz** (39 MB, una sola vez, con internet).
-   - Pega tu clave gratis de <https://console.groq.com/keys>, toca **Probar** y luego **Guardar**.
+   - Elige **Google Gemini** (recomendado: solo necesitas tu cuenta de Google). Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.
 4. En Huawei: Ajustes → Batería → Inicio de aplicaciones → EduApuntes en *manual* con todo activado.
 
 ## Notas
 - El texto en vivo es un borrador rápido: sale sin acentos ni puntuación. La transcripción buena la hace Whisper en casa.
 - Si no quieres subir el audio (por ejemplo, con datos móviles), en la clase toca **Rápido (sin subir audio)**. Organiza solo con el texto en vivo.
-- Groq gratis tiene límites por minuto y por día. La app espera y reintenta sola. Si se va el internet a medio proceso, WorkManager lo reintenta más tarde.
+- Gemini y Groq gratis tienen límites por minuto y por día. La app espera y reintenta sola. Si se va el internet a medio proceso, WorkManager lo reintenta más tarde.
 - El audio se manda a Groq para transcribirse. Avisa a tu profesor o grupo que estás grabando.
 - Archivos: `Android/data/com.crishunk.eduapuntes/files/` (`materias.json` y la carpeta `clases/`).

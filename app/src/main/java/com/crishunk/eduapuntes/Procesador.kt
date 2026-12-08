@@ -76,7 +76,7 @@ class Procesador(private val ctx: Context) {
     }
 
     private val repo = Repo(ctx)
-    private val groq = Groq(Prefs(ctx))
+    private val groq = crearIA(Prefs(ctx))
     private val organizer = Organizer(groq)
 
     suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
@@ -97,7 +97,7 @@ class Procesador(private val ctx: Context) {
     private fun transcribir(c: Clase) {
         if (!c.audio.exists()) throw IOException("Esta clase no tiene audio.")
         val carpeta = File(c.dir, "partes")
-        val minutos = 10
+        val minutos = groq.minutosPorParte
         val partes = Wav.partir(c.audio, carpeta, minutos)
         if (partes.isEmpty()) throw IOException("El audio está vacío.")
         val sb = StringBuilder()

@@ -159,7 +159,7 @@ fun buscar(clases: List<Clase>, consulta: String, limite: Int = 60): List<Result
 
 /* ============================= Guía de estudio ============================= */
 
-class Guias(private val groq: Groq) {
+class Guias(private val groq: IA) {
 
     fun generar(m: Materia, clases: List<Clase>, progreso: (String) -> Unit): String {
         val conApuntes = clases.filter { it.tieneApuntes && !it.esDiario }.sortedBy { it.fecha }

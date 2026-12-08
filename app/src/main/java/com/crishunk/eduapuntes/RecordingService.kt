@@ -129,7 +129,7 @@ class RecordingService : Service() {
             repo.clase(c.id)?.let { repo.guardarClase(it.copy(duracionSeg = seconds.value)) }
 
             val prefs = Prefs(this@RecordingService)
-            if (prefs.autoWifi && prefs.apiKey.isNotBlank()) Procesador.encolarAutomatico(this@RecordingService)
+            if (prefs.autoWifi && prefs.listo) Procesador.encolarAutomatico(this@RecordingService)
 
             wakeLock?.let { if (it.isHeld) it.release() }
             wakeLock = null
