@@ -38,9 +38,16 @@ class Prefs(ctx: Context) {
         get() = sp.getString("geminiKey", "") ?: ""
         set(v) = sp.edit().putString("geminiKey", v.trim()).apply()
 
+    /** Modelo de Gemini para organizar (texto) */
     var geminiModelo: String
-        get() = sp.getString("geminiModelo", MODELO_GEMINI) ?: MODELO_GEMINI
+        get() = (sp.getString("geminiModelo", MODELO_GEMINI) ?: MODELO_GEMINI)
+            .let { if (it == "gemini-flash-latest") MODELO_GEMINI else it } // el alias piensa demasiado y tiene poca cuota
         set(v) = sp.edit().putString("geminiModelo", v.trim().ifBlank { MODELO_GEMINI }).apply()
+
+    /** Modelo de Gemini para transcribir audio */
+    var geminiModeloVoz: String
+        get() = sp.getString("geminiModeloVoz", MODELO_GEMINI_VOZ) ?: MODELO_GEMINI_VOZ
+        set(v) = sp.edit().putString("geminiModeloVoz", v.trim().ifBlank { MODELO_GEMINI_VOZ }).apply()
 
     /** ¿Hay clave para la IA elegida? */
     val listo: Boolean get() = if (proveedor == "groq") apiKey.isNotBlank() else geminiKey.isNotBlank()
@@ -58,8 +65,10 @@ class Prefs(ctx: Context) {
     companion object {
         const val MODELO_TEXTO = "openai/gpt-oss-120b"
         const val MODELO_VOZ = "whisper-large-v3-turbo"
-        /** Alias que Google actualiza solo al modelo Flash más nuevo */
-        const val MODELO_GEMINI = "gemini-flash-latest"
+        /** Rápido (piensa poco por defecto) y con más cuota gratis que Flash */
+        const val MODELO_GEMINI = "gemini-3.5-flash-lite"
+        /** Modelo dedicado a transcribir: hasta 30 min por petición con hablantes y tiempos */
+        const val MODELO_GEMINI_VOZ = "gemini-3.5-transcribe"
     }
 }
 
@@ -70,7 +79,8 @@ interface IA {
     val nombre: String
     /** Minutos de audio por petición (según el límite de tamaño del proveedor) */
     val minutosPorParte: Int
-    fun transcribir(wav: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>>
+    /** [audio]: .m4a (AAC). Regresa el texto y los segmentos con tiempo (sumando [desfase] segundos). */
+    fun transcribir(audio: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>>
     fun chat(prompt: String, maxTokens: Int = 4096): String
     /** Prueba rápida (sin reintentos, máx. ~30 s). Regresa un mensaje para mostrar. */
     fun probar(): String
@@ -82,7 +92,7 @@ fun crearIA(prefs: Prefs): IA = if (prefs.proveedor == "groq") Groq(prefs) else 
 class Groq(private val prefs: Prefs) : IA {
 
     override val nombre = "Groq"
-    override val minutosPorParte = 10
+    override val minutosPorParte = 50 // 50 min de AAC a 32 kbps ≈ 12 MB (límite gratis: 25 MB)
 
     private val base = "https://api.groq.com/openai/v1"
 
@@ -97,9 +107,10 @@ class Groq(private val prefs: Prefs) : IA {
      * Transcribe y regresa también los segmentos con tiempo.
      * [desfase]: segundos que se suman (cuando el audio viene partido en trozos).
      */
-    override fun transcribir(wav: File, contexto: String, desfase: Double): Pair<String, List<Segmento>> {
+    override fun transcribir(audio: File, contexto: String, desfase: Double): Pair<String, List<Segmento>> {
+        val wav = audio
         val b = MultipartBody.Builder().setType(MultipartBody.FORM)
-            .addFormDataPart("file", wav.name, wav.asRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("file", wav.name, wav.asRequestBody((if (wav.extension == "m4a") "audio/mp4" else "audio/wav").toMediaType()))
             .addFormDataPart("model", prefs.modeloVoz)
             .addFormDataPart("language", "es")
             .addFormDataPart("response_format", "verbose_json")

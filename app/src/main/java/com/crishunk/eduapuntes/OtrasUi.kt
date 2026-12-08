@@ -83,6 +83,7 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
     var proveedor by remember { mutableStateOf(vm.prefs.proveedor) }
     var gKey by remember { mutableStateOf(vm.prefs.geminiKey) }
     var gModelo by remember { mutableStateOf(vm.prefs.geminiModelo) }
+    var gModeloVoz by remember { mutableStateOf(vm.prefs.geminiModeloVoz) }
     var clave by remember { mutableStateOf(vm.prefs.apiKey) }
     var mTexto by remember { mutableStateOf(vm.prefs.modeloTexto) }
     var mVoz by remember { mutableStateOf(vm.prefs.modeloVoz) }
@@ -160,9 +161,10 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             HorizontalDivider()
             Titulo("Modelos (avanzado)")
             if (proveedor == "gemini") {
-                Text("«gemini-flash-latest» se actualiza solo al modelo Flash más nuevo. Cámbialo solo si Google lo retira.",
+                Text("Organizar: un Flash-Lite (rápido, más cuota gratis). Transcribir: el modelo dedicado, que separa quién habla. Cámbialos solo si Google los retira; «Diagnosticar conexión» te sugiere cuáles tienes.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(gModelo, { gModelo = it }, label = { Text("Modelo de Gemini") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(gModelo, { gModelo = it }, label = { Text("Modelo para organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(gModeloVoz, { gModeloVoz = it }, label = { Text("Modelo para transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             } else {
                 Text("Si Groq retira un modelo, cámbialo por otro de console.groq.com/docs/models.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,7 +173,7 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             Button(
-                onClick = { vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto) },
+                onClick = { vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto); vm.prefs.geminiModeloVoz = gModeloVoz },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Guardar") }
         }

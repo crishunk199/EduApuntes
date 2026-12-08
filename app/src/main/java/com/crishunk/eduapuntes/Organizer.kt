@@ -38,7 +38,7 @@ private val SECCIONES_DIARIO = """
 ## Pendientes para la siguiente visita
 """
 
-private const val REGLAS = """Usa viñetas con "- ". Si una sección no tiene información, escribe "No se mencionó". No inventes datos que no estén en el material. El material viene de una transcripción automática y puede tener errores de reconocimiento de voz, palabras sin acentos y sin puntuación: corrígelos por el contexto. Responde solo con el documento, sin comentarios extra."""
+private const val REGLAS = """Usa viñetas con "- ". Si una sección no tiene información, escribe "No se mencionó". No inventes datos que no estén en el material. El material viene de una transcripción automática y puede tener errores de reconocimiento de voz, palabras sin acentos y sin puntuación: corrígelos por el contexto. Si aparecen etiquetas como [Hablante A], el que más habla suele ser el profesor y los demás son alumnos: usa esa diferencia (por ejemplo, para distinguir explicaciones del profesor de preguntas o participaciones del grupo) sin inventar nombres. Responde solo con el documento, sin comentarios extra."""
 
 /** Reorganiza la transcripción de una clase en apuntes, por partes si es muy larga. */
 class Organizer(private val groq: IA) {

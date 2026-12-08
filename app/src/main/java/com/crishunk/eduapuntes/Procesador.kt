@@ -96,17 +96,24 @@ class Procesador(private val ctx: Context) {
 
     private fun transcribir(c: Clase) {
         if (!c.audio.exists()) throw IOException("Esta clase no tiene audio.")
-        val carpeta = File(c.dir, "partes")
-        val minutos = groq.minutosPorParte
-        val partes = Wav.partir(c.audio, carpeta, minutos)
-        if (partes.isEmpty()) throw IOException("El audio está vacío.")
+        val carpeta = File(c.dir, "partes").apply { deleteRecursively(); mkdirs() }
+        val total = Audio.duracionWav(c.audio)
+        if (total < 1) throw IOException("El audio está vacío.")
+        val largo = groq.minutosPorParte * 60L
+        val n = ((total + largo - 1) / largo).toInt()
         val sb = StringBuilder()
         val segs = mutableListOf<Segmento>()
-        partes.forEachIndexed { i, p ->
-            Progreso.mensaje.value = "Transcribiendo parte ${i + 1} de ${partes.size}…"
-            val (t, s) = groq.transcribir(p, sb.toString(), desfase = i * minutos * 60.0)
-            if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else " ").append(t)
+        for (i in 0 until n) {
+            val desde = i * largo
+            val hasta = minOf(total, desde + largo)
+            Progreso.mensaje.value = "Comprimiendo audio ${i + 1} de $n…"
+            val parte = File(carpeta, "parte_%02d.m4a".format(i))
+            Audio.wavAM4a(c.audio, parte, desde, hasta)
+            Progreso.mensaje.value = "Transcribiendo parte ${i + 1} de $n con ${groq.nombre}… (${parte.length() / 1_000_000} MB)"
+            val (t, s) = groq.transcribir(parte, sb.toString(), desfase = desde.toDouble())
+            if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else "\n\n").append(t)
             segs += s
+            parte.delete()
         }
         carpeta.deleteRecursively()
         if (sb.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
