@@ -72,6 +72,8 @@ interface IA {
     val minutosPorParte: Int
     fun transcribir(wav: File, contexto: String = "", desfase: Double = 0.0): Pair<String, List<Segmento>>
     fun chat(prompt: String, maxTokens: Int = 4096): String
+    /** Prueba rápida (sin reintentos, máx. ~30 s). Regresa un mensaje para mostrar. */
+    fun probar(): String
 }
 
 fun crearIA(prefs: Prefs): IA = if (prefs.proveedor == "groq") Groq(prefs) else Gemini(prefs)
@@ -132,16 +134,33 @@ class Groq(private val prefs: Prefs) : IA {
     }
 
     /** Envía con reintentos: si Groq dice "espera" (límite gratuito, 429) se espera y se reintenta. */
-    private fun enviar(req: Request): String {
+    override fun probar(): String {
+        val j = JSONObject()
+            .put("model", prefs.modeloTexto)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "Responde solo: listo")))
+            .put("max_completion_tokens", 200)
+        val req = Request.Builder().url("$base/chat/completions")
+            .header("Authorization", "Bearer ${prefs.apiKey}")
+            .post(j.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        enviar(req, reintentos = 0, cliente = rapido)
+        return "✓ Conexión correcta con Groq"
+    }
+
+    private val rapido = http.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
+
+    private fun enviar(req: Request, reintentos: Int = 6, cliente: OkHttpClient = http): String {
         if (prefs.apiKey.isBlank()) throw ErrorClave("Falta tu clave de Groq. Ponla en Ajustes.")
         var intento = 0
         while (true) {
-            http.newCall(req).execute().use { r ->
+            cliente.newCall(req).execute().use { r ->
                 val txt = r.body?.string().orEmpty()
                 when {
                     r.isSuccessful -> return txt
                     r.code == 401 -> throw ErrorClave("La clave de Groq no es válida. Revísala en Ajustes.")
-                    (r.code == 429 || r.code >= 500) && intento < 6 -> {
+                    r.code == 429 && reintentos == 0 -> throw IOException("Groq dice que esperes un momento (límite gratuito). Intenta en un minuto.")
+                    (r.code == 429 || r.code >= 500) && intento < reintentos -> {
                         val espera = r.header("retry-after")?.toDoubleOrNull()?.toLong() ?: 20L
                         Thread.sleep((espera.coerceIn(2, 90)) * 1000)
                         intento++

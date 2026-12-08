@@ -219,8 +219,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         tieneClave = prefs.listo
         viewModelScope.launch {
             val ia = crearIA(prefs)
-            val r = withContext(Dispatchers.IO) { runCatching { ia.chat("Responde solo con la palabra: listo", 50) } }
-            onResultado(r.fold({ "✓ Conexión correcta con ${ia.nombre}" }, { "✗ ${it.message}" }))
+            val r = withContext(Dispatchers.IO) { runCatching { ia.probar() } }
+            onResultado(r.fold({ it }, { e ->
+                when (e) {
+                    is java.net.UnknownHostException -> "✗ Sin internet (o el navegador/VPN bloquea la conexión)."
+                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "✗ ${ia.nombre} no respondió en 30 s. Revisa tu internet e intenta otra vez."
+                    else -> "✗ ${e.message}"
+                }
+            }))
         }
     }
 

@@ -62,10 +62,40 @@ ${if (contexto.isNotBlank()) "Para dar continuidad, esto es lo último que se di
         return segs.joinToString(" ") { it.texto } to segs
     }
 
+    private val rapido = http.newBuilder()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
+
+    override fun probar(): String {
+        try {
+            generar(JSONArray().put(JSONObject().put("text", "Responde solo con la palabra: listo")),
+                maxTokens = 1024, temperatura = 0.0, permitirVacio = true, reintentos = 0, cliente = rapido)
+            return "✓ Conexión correcta con Gemini (${prefs.geminiModelo})"
+        } catch (e: ModeloNoExiste) {
+            val sugerido = runCatching { modeloFlashDisponible() }.getOrNull()
+            return if (sugerido != null) "✗ El modelo «${prefs.geminiModelo}» no está disponible. Escribe «$sugerido» en Ajustes → Modelos y prueba otra vez."
+            else "✗ ${e.message}"
+        }
+    }
+
+    /** Busca un modelo Flash que tu clave sí pueda usar */
+    private fun modeloFlashDisponible(): String? {
+        val req = Request.Builder().url("$base?pageSize=200").header("x-goog-api-key", prefs.geminiKey).build()
+        val txt = rapido.newCall(req).execute().use { it.body?.string().orEmpty() }
+        val arr = JSONObject(txt).optJSONArray("models") ?: return null
+        val nombres = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { m -> (m.optJSONArray("supportedGenerationMethods")?.toString() ?: "").contains("generateContent") }
+            .map { it.optString("name").removePrefix("models/") }
+            .filter { it.contains("flash") && !it.contains("image") && !it.contains("tts") && !it.contains("live") && !it.contains("lite") }
+        return nombres.firstOrNull { it.contains("latest") } ?: nombres.lastOrNull()
+    }
+
     override fun chat(prompt: String, maxTokens: Int): String =
         generar(JSONArray().put(JSONObject().put("text", prompt)), maxTokens = maxOf(maxTokens, 2048) * 2, temperatura = 0.3)
 
-    private fun generar(partes: JSONArray, maxTokens: Int, temperatura: Double, permitirVacio: Boolean = false): String {
+    private fun generar(
+        partes: JSONArray, maxTokens: Int, temperatura: Double, permitirVacio: Boolean = false,
+        reintentos: Int = 6, cliente: OkHttpClient = http,
+    ): String {
         if (prefs.geminiKey.isBlank()) throw ErrorClave("Falta tu clave de Gemini. Ponla en Ajustes.")
         val cuerpo = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", partes)))
@@ -79,7 +109,7 @@ ${if (contexto.isNotBlank()) "Para dar continuidad, esto es lo último que se di
 
         var intento = 0
         while (true) {
-            http.newCall(req).execute().use { r ->
+            cliente.newCall(req).execute().use { r ->
                 val txt = r.body?.string().orEmpty()
                 when {
                     r.isSuccessful -> return extraerTexto(txt, permitirVacio)
@@ -88,8 +118,10 @@ ${if (contexto.isNotBlank()) "Para dar continuidad, esto es lo último que se di
                     r.code == 401 || r.code == 403 ->
                         throw ErrorClave("Gemini rechazó la clave (${r.code}): ${mensaje(txt)}")
                     r.code == 404 ->
-                        throw IOException("El modelo «${prefs.geminiModelo}» no existe. Cámbialo en Ajustes → Modelos.")
-                    (r.code == 429 || r.code >= 500) && intento < 6 -> {
+                        throw ModeloNoExiste("El modelo «${prefs.geminiModelo}» no existe. Cámbialo en Ajustes → Modelos.")
+                    r.code == 429 && reintentos == 0 ->
+                        throw IOException("Gemini dice que esperes (límite gratuito): ${mensaje(txt).take(160)}")
+                    (r.code == 429 || r.code >= 500) && intento < reintentos -> {
                         val espera = Regex("\"retryDelay\"\\s*:\\s*\"(\\d+)").find(txt)?.groupValues?.get(1)?.toLongOrNull()
                             ?: r.header("retry-after")?.toLongOrNull() ?: 30L
                         Thread.sleep(espera.coerceIn(5, 120) * 1000)
@@ -128,3 +160,5 @@ ${if (contexto.isNotBlank()) "Para dar continuidad, esto es lo último que se di
         txt.take(200)
     }
 }
+
+class ModeloNoExiste(msg: String) : IOException(msg)
