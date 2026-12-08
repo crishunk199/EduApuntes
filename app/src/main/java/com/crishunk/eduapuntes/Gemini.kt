@@ -63,13 +63,15 @@ ${if (contexto.isNotBlank()) "Para dar continuidad, esto es lo último que se di
     }
 
     private val rapido = http.newBuilder()
-        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).callTimeout(100, TimeUnit.SECONDS).build()
 
     override fun probar(): String {
+        val inicio = System.currentTimeMillis()
         try {
             generar(JSONArray().put(JSONObject().put("text", "Responde solo con la palabra: listo")),
                 maxTokens = 1024, temperatura = 0.0, permitirVacio = true, reintentos = 0, cliente = rapido)
-            return "✓ Conexión correcta con Gemini (${prefs.geminiModelo})"
+            val s = (System.currentTimeMillis() - inicio) / 1000
+            return "✓ Conexión correcta con Gemini (${prefs.geminiModelo}, ${s} s)"
         } catch (e: ModeloNoExiste) {
             val sugerido = runCatching { modeloFlashDisponible() }.getOrNull()
             return if (sugerido != null) "✗ El modelo «${prefs.geminiModelo}» no está disponible. Escribe «$sugerido» en Ajustes → Modelos y prueba otra vez."

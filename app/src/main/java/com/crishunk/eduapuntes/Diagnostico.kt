@@ -3,7 +3,9 @@ package com.crishunk.eduapuntes
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
@@ -68,14 +70,54 @@ object Diagnostico {
             })
         }
 
-        // 4. Clave
-        linea(when {
-            prefs.geminiKey.isBlank() -> "• 4. No hay clave de Gemini guardada (pégala y toca Guardar)."
-            !prefs.geminiKey.startsWith("AIza") -> "✗ 4. La clave no empieza con «AIza»: revisa que la copiaste completa."
-            prefs.geminiKey.length < 35 -> "✗ 4. La clave parece incompleta (${prefs.geminiKey.length} caracteres)."
-            else -> "✓ 4. Clave con formato correcto (${prefs.geminiKey.length} caracteres)."
-        })
-        linea("Modelo: ${prefs.geminiModelo}")
+        if (prefs.geminiKey.isBlank()) {
+            linea("• 4. No hay clave de Gemini guardada (pégala y toca Guardar).")
+            return out.toString()
+        }
+
+        // 4. Modelos Flash que tu clave puede usar
+        val lento = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(130, TimeUnit.SECONDS).build()
+        val modelos = try {
+            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
+                .header("x-goog-api-key", prefs.geminiKey).build()
+            val txt = http.newCall(req).execute().use { it.body?.string().orEmpty() }
+            val arr = org.json.JSONObject(txt).optJSONArray("models") ?: org.json.JSONArray()
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+                .filter { (it.optJSONArray("supportedGenerationMethods")?.toString() ?: "").contains("generateContent") }
+                .map { it.optString("name").removePrefix("models/") }
+                .filter { it.contains("flash") && listOf("image", "tts", "live", "embed").none { x -> it.contains(x) } }
+        } catch (e: Exception) { emptyList() }
+        linea("• 4. Modelos Flash disponibles: " + modelos.joinToString(", ").ifBlank { "(no se pudo leer la lista)" })
+
+        // 5. Pedirle algo de verdad al modelo y medir el tiempo
+        fun probarModelo(modelo: String): Boolean {
+            val inicio = System.currentTimeMillis()
+            return try {
+                val cuerpo = """{"contents":[{"role":"user","parts":[{"text":"Responde solo con la palabra: listo"}]}],"generationConfig":{"maxOutputTokens":1024}}"""
+                val req = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent")
+                    .header("x-goog-api-key", prefs.geminiKey)
+                    .post(cuerpo.toRequestBody("application/json".toMediaType()))
+                    .build()
+                lento.newCall(req).execute().use { r ->
+                    val s = (System.currentTimeMillis() - inicio) / 1000.0
+                    val txt = r.body?.string().orEmpty()
+                    if (r.isSuccessful) { linea("✓ 5. $modelo respondió en %.1f s".format(s)); true }
+                    else { linea("✗ 5. $modelo: HTTP ${r.code} en %.1f s · ${txt.take(160)}".format(s)); false }
+                }
+            } catch (e: Exception) {
+                val s = (System.currentTimeMillis() - inicio) / 1000.0
+                linea("✗ 5. $modelo: ${e.javaClass.simpleName} tras %.1f s".format(s)); false
+            }
+        }
+        val okActual = probarModelo(prefs.geminiModelo)
+        if (!okActual) {
+            // Probar uno ligero de la lista para recomendarlo
+            val alterno = modelos.firstOrNull { it.contains("lite") && it.contains("latest") }
+                ?: modelos.firstOrNull { it.contains("lite") } ?: modelos.firstOrNull { it != prefs.geminiModelo }
+            if (alterno != null && probarModelo(alterno))
+                linea("👉 Escribe «$alterno» en Ajustes → Modelos (avanzado), toca Guardar y luego Probar.")
+        }
         return out.toString()
     }
 }

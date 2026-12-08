@@ -223,7 +223,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             onResultado(r.fold({ it }, { e ->
                 when (e) {
                     is java.net.UnknownHostException -> "✗ La app no puede salir a internet (${e.message}). Toca «Diagnosticar conexión»."
-                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "✗ ${ia.nombre} no respondió a tiempo (${e.javaClass.simpleName}). Toca «Diagnosticar conexión»."
+                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "✗ ${ia.nombre} tardó más de 90 s en responder. Toca «Diagnosticar conexión» para elegir un modelo más rápido."
                     else -> "✗ ${e.javaClass.simpleName}: ${e.message}"
                 }
             }))
