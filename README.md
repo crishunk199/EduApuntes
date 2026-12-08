@@ -29,9 +29,12 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 - **PDF tamaño carta** de una clase, de la guía, del glosario o de todos los apuntes de una materia.
 - **Reproductor** del audio de cada clase.
 
+## Descargar
+
+**[⬇ Descargar EduApuntes.apk](https://github.com/crishunk199/EduApuntes/releases/latest/download/EduApuntes.apk)**. Es la versión más nueva y se publica sola con cada cambio.
+
 ## Instalación
-1. Sube esta carpeta a un repositorio de GitHub (por ejemplo `crishunk199/EduApuntes`).
-2. Ve a **Actions → Compilar APK → Artifacts** y descarga `EduApuntes-apk`. Instálalo.
+1. Abre el link de arriba en la tablet e instala el APK. Si pregunta, permite instalar apps de origen desconocido.
 3. En la app, ☰ → **Ajustes**:
    - **Descargar modelo de voz** (39 MB, una sola vez, con internet).
    - Elige **Google Gemini** (recomendado: solo necesitas tu cuenta de Google). Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.

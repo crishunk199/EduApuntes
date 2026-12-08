@@ -5,13 +5,16 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write   # para publicar el APK como Release
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -27,3 +30,15 @@ jobs:
         with:
           name: EduApuntes-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      # Link fijo de descarga directa:
+      # https://github.com/crishunk199/EduApuntes/releases/latest/download/EduApuntes.apk
+      - name: Publicar versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk EduApuntes.apk
+          gh release create "v1.${{ github.run_number }}" EduApuntes.apk \
+            --title "EduApuntes v1.${{ github.run_number }}" \
+            --notes "Compilación automática del commit ${GITHUB_SHA::7}. Descarga EduApuntes.apk e instálalo." \
+            --latest
