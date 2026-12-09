@@ -76,8 +76,8 @@ class Procesador(private val ctx: Context) {
     }
 
     private val repo = Repo(ctx)
-    private val groq = crearIA(Prefs(ctx))
-    private val organizer = Organizer(groq)
+    private val cascada = crearIA(Prefs(ctx))
+    private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it })
 
     suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
         when (accion) {
@@ -99,21 +99,16 @@ class Procesador(private val ctx: Context) {
         val carpeta = File(c.dir, "partes").apply { deleteRecursively(); mkdirs() }
         val total = Audio.duracionWav(c.audio)
         if (total < 1) throw IOException("El audio está vacío.")
-        val largo = groq.minutosPorParte * 60L
+        val largo = 28 * 60L
         val n = ((total + largo - 1) / largo).toInt()
         val sb = StringBuilder()
         val segs = mutableListOf<Segmento>()
-        for (i in 0 until n) {
-            val desde = i * largo
+        for (k in 0 until n) {
+            val desde = k * largo
             val hasta = minOf(total, desde + largo)
-            Progreso.mensaje.value = "Comprimiendo audio ${i + 1} de $n…"
-            val parte = File(carpeta, "parte_%02d.m4a".format(i))
-            Audio.wavAM4a(c.audio, parte, desde, hasta)
-            Progreso.mensaje.value = "Transcribiendo parte ${i + 1} de $n con ${groq.nombre}… (${parte.length() / 1_000_000} MB)"
-            val (t, s) = groq.transcribir(parte, sb.toString(), desfase = desde.toDouble())
+            val (t, s) = cascada.transcribirTramo(c.audio, desde, hasta, sb.toString(), carpeta) { Progreso.mensaje.value = it }
             if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else "\n\n").append(t)
             segs += s
-            parte.delete()
         }
         carpeta.deleteRecursively()
         if (sb.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")

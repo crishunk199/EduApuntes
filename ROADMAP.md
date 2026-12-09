@@ -20,7 +20,7 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 - [ ] Grabar en trozos y recuperar la grabación si la app se cierra (patrón de My Lecto).
 - [ ] Grabar Opus/AAC en paralelo y borrar el WAV al terminar de procesar (≈10 MB/h en lugar de 115 MB/h).
 - [ ] Cadena de WorkManager por etapas que guarde cada resultado: comprimir → subir → transcribir → apuntes (patrón de VoiceRecorder).
-- [ ] Proveedores en cascada: Gemini → Cloudflare Workers AI Whisper (~214 min/día gratis) → Mistral Voxtral.
+- [x] IAs de respaldo en cascada (v1.9): principal → Gemini → Mistral → Cloudflare → Groq → OVHcloud sin registro. Las que llegan a su límite descansan 20 min.
 - [ ] Guardar las claves cifradas con Android Keystore (patrón de LectureVault).
 
 ## Sin internet (más grande)

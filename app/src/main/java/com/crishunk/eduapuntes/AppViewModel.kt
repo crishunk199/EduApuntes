@@ -120,7 +120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val md = withContext(Dispatchers.IO) {
-                    Guias(crearIA(prefs)).generar(m, repo.clasesDe(m.id)) { p -> viewModelScope.launch { guiaProgreso = p } }
+                    Guias(IAConRespaldo(crearIA(prefs)) { p -> viewModelScope.launch { guiaProgreso = p } }).generar(m, repo.clasesDe(m.id)) { p -> viewModelScope.launch { guiaProgreso = p } }
                 }
                 withContext(Dispatchers.IO) { repo.guia(m.id).writeText(md) }
                 version++
@@ -219,11 +219,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         tieneClave = prefs.listo
         viewModelScope.launch {
             val ia = crearIA(prefs)
-            val r = withContext(Dispatchers.IO) { runCatching { ia.probar() } }
+            val r = withContext(Dispatchers.IO) { runCatching { ia.probarTodas() } }
             onResultado(r.fold({ it }, { e ->
                 when (e) {
                     is java.net.UnknownHostException -> "✗ La app no puede salir a internet (${e.message}). Toca «Diagnosticar conexión»."
-                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "✗ ${ia.nombre} tardó más de 90 s en responder. Toca «Diagnosticar conexión» para elegir un modelo más rápido."
+                    is java.net.SocketTimeoutException, is java.io.InterruptedIOException -> "✗ La IA tardó demasiado en responder. Toca «Diagnosticar conexión»."
                     else -> "✗ ${e.javaClass.simpleName}: ${e.message}"
                 }
             }))

@@ -22,6 +22,7 @@ class ModeloNoExiste(msg: String) : IOException(msg)
 class Gemini(private val prefs: Prefs) : IA {
 
     override val nombre = "Gemini"
+    override var paciencia = 6
     /** Con hablantes y tiempos, el modelo de transcripción acepta hasta 30 min por petición */
     override val minutosPorParte = 28
 
@@ -246,7 +247,7 @@ ${if (contexto.isNotBlank()) "Lo último que se dijo antes de este fragmento fue
 
     private fun generar(
         partes: JSONArray, maxTokens: Int, temperatura: Double, permitirVacio: Boolean = false,
-        reintentos: Int = 6, cliente: OkHttpClient = http,
+        reintentos: Int = paciencia, cliente: OkHttpClient = http,
     ): String {
         val cuerpo = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", partes)))
@@ -264,7 +265,7 @@ ${if (contexto.isNotBlank()) "Lo último que se dijo antes de este fragmento fue
     }
 
     /** POST con reintentos: si Gemini pide esperar (429) o está saturado (5xx), espera y reintenta */
-    private fun enviar(url: String, cuerpo: String, reintentos: Int = 6, cliente: OkHttpClient = http): String {
+    private fun enviar(url: String, cuerpo: String, reintentos: Int = paciencia, cliente: OkHttpClient = http): String {
         val req = Request.Builder().url(url)
             .header("x-goog-api-key", clave())
             .post(cuerpo.toRequestBody("application/json".toMediaType()))

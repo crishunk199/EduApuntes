@@ -49,8 +49,28 @@ class Prefs(ctx: Context) {
         get() = sp.getString("geminiModeloVoz", MODELO_GEMINI_VOZ) ?: MODELO_GEMINI_VOZ
         set(v) = sp.edit().putString("geminiModeloVoz", v.trim().ifBlank { MODELO_GEMINI_VOZ }).apply()
 
-    /** ¿Hay clave para la IA elegida? */
-    val listo: Boolean get() = if (proveedor == "groq") apiKey.isNotBlank() else geminiKey.isNotBlank()
+    /* --- IAs de respaldo --- */
+    var mistralKey: String
+        get() = sp.getString("mistralKey", "") ?: ""
+        set(v) = sp.edit().putString("mistralKey", v.trim()).apply()
+    var cfCuenta: String
+        get() = sp.getString("cfCuenta", "") ?: ""
+        set(v) = sp.edit().putString("cfCuenta", v.trim()).apply()
+    var cfToken: String
+        get() = sp.getString("cfToken", "") ?: ""
+        set(v) = sp.edit().putString("cfToken", v.trim()).apply()
+    /** OVHcloud sin registro (lento y con límite por minuto, solo como último recurso) */
+    var usarOvh: Boolean
+        get() = sp.getBoolean("usarOvh", true)
+        set(v) = sp.edit().putBoolean("usarOvh", v).apply()
+    /** Usar las otras IAs si la principal falla o llega a su límite */
+    var respaldo: Boolean
+        get() = sp.getBoolean("respaldo", true)
+        set(v) = sp.edit().putBoolean("respaldo", v).apply()
+
+    /** ¿Hay al menos una IA que se pueda usar? (OVH no pide clave) */
+    val listo: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank() || mistralKey.isNotBlank() ||
+            (cfCuenta.isNotBlank() && cfToken.isNotBlank()) || usarOvh
 
     /** Procesar solas las clases nuevas en cuanto haya Wi-Fi (al llegar a casa) */
     var autoWifi: Boolean
@@ -84,14 +104,18 @@ interface IA {
     fun chat(prompt: String, maxTokens: Int = 4096): String
     /** Prueba rápida (sin reintentos, máx. ~30 s). Regresa un mensaje para mostrar. */
     fun probar(): String
+    /** Cuántas veces reintentar si pide esperar. En la cadena de respaldo se baja para pasar rápido a la siguiente IA. */
+    var paciencia: Int
 }
 
-fun crearIA(prefs: Prefs): IA = if (prefs.proveedor == "groq") Groq(prefs) else Gemini(prefs)
+/** La IA elegida primero y, si falla o llega a su límite, las de respaldo configuradas */
+fun crearIA(prefs: Prefs): Cascada = Cascada(prefs)
 
 /** Cliente de la API gratuita de Groq (compatible con OpenAI). */
 class Groq(private val prefs: Prefs) : IA {
 
     override val nombre = "Groq"
+    override var paciencia = 6
     override val minutosPorParte = 50 // 50 min de AAC a 32 kbps ≈ 12 MB (límite gratis: 25 MB)
 
     private val base = "https://api.groq.com/openai/v1"
@@ -161,7 +185,7 @@ class Groq(private val prefs: Prefs) : IA {
     private val rapido = http.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
 
-    private fun enviar(req: Request, reintentos: Int = 6, cliente: OkHttpClient = http): String {
+    private fun enviar(req: Request, reintentos: Int = paciencia, cliente: OkHttpClient = http): String {
         if (prefs.apiKey.isBlank()) throw ErrorClave("Falta tu clave de Groq. Ponla en Ajustes.")
         var intento = 0
         while (true) {

@@ -3,6 +3,7 @@ package com.crishunk.eduapuntes
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -80,17 +81,28 @@ private object UltimaBusqueda { var texto by mutableStateOf("") }
 @Composable
 fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
     val ctx = LocalContext.current
-    var proveedor by remember { mutableStateOf(vm.prefs.proveedor) }
-    var gKey by remember { mutableStateOf(vm.prefs.geminiKey) }
-    var gModelo by remember { mutableStateOf(vm.prefs.geminiModelo) }
-    var gModeloVoz by remember { mutableStateOf(vm.prefs.geminiModeloVoz) }
-    var clave by remember { mutableStateOf(vm.prefs.apiKey) }
-    var mTexto by remember { mutableStateOf(vm.prefs.modeloTexto) }
-    var mVoz by remember { mutableStateOf(vm.prefs.modeloVoz) }
-    var auto by remember { mutableStateOf(vm.prefs.autoWifi) }
+    val pr = vm.prefs
+    var proveedor by remember { mutableStateOf(pr.proveedor) }
+    var gKey by remember { mutableStateOf(pr.geminiKey) }
+    var gModelo by remember { mutableStateOf(pr.geminiModelo) }
+    var gModeloVoz by remember { mutableStateOf(pr.geminiModeloVoz) }
+    var clave by remember { mutableStateOf(pr.apiKey) }
+    var mTexto by remember { mutableStateOf(pr.modeloTexto) }
+    var mVoz by remember { mutableStateOf(pr.modeloVoz) }
+    var mistral by remember { mutableStateOf(pr.mistralKey) }
+    var cfCuenta by remember { mutableStateOf(pr.cfCuenta) }
+    var cfToken by remember { mutableStateOf(pr.cfToken) }
+    var ovh by remember { mutableStateOf(pr.usarOvh) }
+    var respaldo by remember { mutableStateOf(pr.respaldo) }
+    var auto by remember { mutableStateOf(pr.autoWifi) }
     var prueba by remember { mutableStateOf("") }
     var diag by remember { mutableStateOf("") }
     fun abrir(url: String) = ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    /** Guarda lo escrito en las IAs de respaldo (lo demás lo guarda el ViewModel) */
+    fun aplicarRespaldo() {
+        pr.mistralKey = mistral; pr.cfCuenta = cfCuenta; pr.cfToken = cfToken
+        pr.usarOvh = ovh; pr.respaldo = respaldo; pr.geminiModeloVoz = gModeloVoz
+    }
 
     Scaffold(topBar = { BarraMenu("Ajustes", abrirMenu) }) { pad ->
         Column(
@@ -110,45 +122,94 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             HorizontalDivider()
-            Titulo("IA para organizar (gratis)")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = proveedor == "gemini", onClick = { proveedor = "gemini"; prueba = "" },
-                    label = { Text("Google Gemini") })
-                FilterChip(selected = proveedor == "groq", onClick = { proveedor = "groq"; prueba = "" },
-                    label = { Text("Groq") })
+            Titulo("IA principal (gratis)")
+            Text("Es la que se usa primero. Si falla o llega a su límite, la app pasa sola a las de respaldo.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("gemini" to "Gemini", "mistral" to "Mistral", "cloudflare" to "Cloudflare", "groq" to "Groq").forEach { (k, n) ->
+                    FilterChip(selected = proveedor == k, onClick = { proveedor = k; prueba = "" }, label = { Text(n) })
+                }
             }
 
-            if (proveedor == "gemini") {
-                Text("1. Abre Google AI Studio y entra con tu cuenta de Google.\n2. Toca «Create API key» (o «Crear clave de API»).\n3. Cópiala y pégala aquí.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { abrir("https://aistudio.google.com/apikey") }) { Text("Abrir Google AI Studio") }
-                OutlinedTextField(gKey, { gKey = it }, label = { Text("Clave de Gemini (AIza…)") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            } else {
-                Text("1. Entra a console.groq.com y crea una cuenta (no pide tarjeta).\n2. Ve a «API Keys» → «Create API Key».\n3. Cópiala y pégala aquí.",
-                    style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { abrir("https://console.groq.com/keys") }) { Text("Abrir console.groq.com") }
-                OutlinedTextField(clave, { clave = it }, label = { Text("Clave de Groq (gsk_…)") }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            Text("Google Gemini", fontWeight = FontWeight.Bold)
+            Text("aistudio.google.com → «Create API key». Solo necesitas tu cuenta de Google.", style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(gKey, { gKey = it }, label = { Text("Clave de Gemini") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                TextButton(onClick = { abrir("https://aistudio.google.com/apikey") }) { Text("Abrir") }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    prueba = "Probando…"
+
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Titulo("IAs de respaldo")
+                    Text("Configura las que quieras; entre más tengas, menos probable es quedarte sin apuntes.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = respaldo, onCheckedChange = { respaldo = it })
+            }
+
+            Text("Mistral (Voxtral)", fontWeight = FontWeight.Bold)
+            Text("console.mistral.ai → crea cuenta → plan gratuito «Experiment» → «API Keys» → «Create new key».",
+                style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(mistral, { mistral = it }, label = { Text("Clave de Mistral") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                TextButton(onClick = { abrir("https://console.mistral.ai/api-keys") }) { Text("Abrir") }
+            }
+
+            Text("Cloudflare Workers AI", fontWeight = FontWeight.Bold)
+            Text("dash.cloudflare.com → crea cuenta gratis → «AI» → «Workers AI» → «Use REST API». Ahí copias el ID de cuenta y creas un token (plantilla «Workers AI»). Unos 200 min de audio al día.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(cfCuenta, { cfCuenta = it }, label = { Text("ID de cuenta") }, singleLine = true, modifier = Modifier.weight(1f))
+                TextButton(onClick = { abrir("https://dash.cloudflare.com/?to=/:account/ai/workers-ai") }) { Text("Abrir") }
+            }
+            OutlinedTextField(cfToken, { cfToken = it }, label = { Text("Token de API") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+
+            Text("Groq", fontWeight = FontWeight.Bold)
+            Text("console.groq.com → «API Keys». Si no te deja registrarte, prueba con un correo @gmail.com.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(clave, { clave = it }, label = { Text("Clave de Groq") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
+                TextButton(onClick = { abrir("https://console.groq.com/keys") }) { Text("Abrir") }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("OVHcloud (sin registro)", fontWeight = FontWeight.Bold)
+                    Text("Último recurso: no pide cuenta, pero es más lento y acepta pocas peticiones por minuto.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = ovh, onCheckedChange = { ovh = it })
+            }
+
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    aplicarRespaldo()
+                    prueba = "Probando todas las IAs…"
                     vm.probarIA(proveedor, gKey, gModelo, clave) { prueba = it }
-                }) { Text("Probar") }
+                }) { Text("Probar todas") }
                 OutlinedButton(onClick = {
+                    aplicarRespaldo()
                     diag = "Revisando…"
                     vm.diagnosticar(proveedor, gKey, gModelo, clave) { diag = it }
                 }) { Text("Diagnosticar conexión") }
             }
-            if (prueba.isNotBlank()) Text(prueba, style = MaterialTheme.typography.bodySmall,
-                color = if (prueba.startsWith("✗")) MaterialTheme.colorScheme.error else Color.Unspecified)
+            if (prueba.isNotBlank()) Card(Modifier.fillMaxWidth()) {
+                Text(prueba, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+            }
             if (diag.isNotBlank()) Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text(diag, style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { compartir(ctx, "Diagnóstico EduApuntes", diag) }) { Text("Copiar / compartir resultado") }
                 }
             }
+
+            HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Organizar al llegar a casa")
@@ -160,20 +221,15 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
 
             HorizontalDivider()
             Titulo("Modelos (avanzado)")
-            if (proveedor == "gemini") {
-                Text("Organizar: un Flash-Lite (rápido, más cuota gratis). Transcribir: el modelo dedicado, que separa quién habla. Cámbialos solo si Google los retira; «Diagnosticar conexión» te sugiere cuáles tienes.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(gModelo, { gModelo = it }, label = { Text("Modelo para organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(gModeloVoz, { gModeloVoz = it }, label = { Text("Modelo para transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            } else {
-                Text("Si Groq retira un modelo, cámbialo por otro de console.groq.com/docs/models.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(mTexto, { mTexto = it }, label = { Text("Modelo para organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(mVoz, { mVoz = it }, label = { Text("Modelo para transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            }
+            Text("Cámbialos solo si un servicio retira un modelo. «Diagnosticar conexión» te sugiere los de Gemini.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(gModelo, { gModelo = it }, label = { Text("Gemini · organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(gModeloVoz, { gModeloVoz = it }, label = { Text("Gemini · transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(mTexto, { mTexto = it }, label = { Text("Groq · organizar") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(mVoz, { mVoz = it }, label = { Text("Groq · transcribir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
             Button(
-                onClick = { vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto); vm.prefs.geminiModeloVoz = gModeloVoz },
+                onClick = { aplicarRespaldo(); vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Guardar") }
         }
