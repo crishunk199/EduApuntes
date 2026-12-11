@@ -29,6 +29,21 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 - **PDF tamaño carta** de una clase, de la guía, del glosario o de todos los apuntes de una materia.
 - **Reproductor** del audio de cada clase.
 
+## Transcribir sin internet (v4, whisper.cpp)
+La transcripción buena también se puede hacer **en la tablet, sin subir el audio**, con [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (C++).
+1. ☰ → **Ajustes** → *Transcribir en la tablet*: elige un modelo y descárgalo una vez (con internet).
+   - **Rápido** (31 MB): para celulares sencillos.
+   - **Equilibrado** (57 MB): recomendado para empezar.
+   - **Mejor calidad** (181 MB): mejor ortografía, unas 3 veces más lento.
+2. Toca **Medir velocidad**: transcribe 1 minuto de tu última clase y te dice cuánto tardaría una clase de 1 hora.
+3. Activa **Usar la tablet para transcribir**. Al terminar cada clase se transcribe sola, sin internet, si la batería no está baja. También está el botón **Transcribir en la tablet** en cada clase.
+4. Cuando hay Wi-Fi, la IA en la nube solo recibe el **texto** para armar los apuntes (no el audio).
+
+Notas:
+- Necesita un procesador ARM de 64 bits (todas las tablets y celulares de los últimos años).
+- Una clase larga puede tardar varios minutos o más, según el modelo y la tablet. Conviene dejarla cargando.
+- El código en C++ está en `app/src/main/cpp/`: `whisper_jni.cpp` es el puente con Kotlin (`WhisperLocal.kt`). whisper.cpp se descarga solo al compilar.
+
 ## Descargar
 
 **[⬇ Descargar EduApuntes.apk](https://github.com/crishunk199/EduApuntes/releases/latest/download/EduApuntes.apk)**. Es la versión más nueva y se publica sola con cada cambio.

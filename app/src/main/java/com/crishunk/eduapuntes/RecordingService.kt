@@ -129,6 +129,8 @@ class RecordingService : Service() {
             repo.clase(c.id)?.let { repo.guardarClase(it.copy(duracionSeg = seconds.value)) }
 
             val prefs = Prefs(this@RecordingService)
+            // Con «Transcribir en la tablet» activado, se transcribe aquí mismo sin internet
+            if (WhisperLocal.activa(this@RecordingService)) Procesador.encolarLocal(this@RecordingService, c.id)
             if (prefs.autoWifi && prefs.listo) Procesador.encolarAutomatico(this@RecordingService)
 
             wakeLock?.let { if (it.isHeld) it.release() }

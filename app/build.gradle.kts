@@ -7,16 +7,26 @@ plugins {
 android {
     namespace = "com.crishunk.eduapuntes"
     compileSdk = 35
+    // NDK para compilar whisper.cpp (C++). Si falta, Gradle lo descarga solo.
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.crishunk.eduapuntes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
         ndk {
             // Vosk trae librerías nativas; solo empaquetamos las de tablets/celulares ARM
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+        externalNativeBuild {
+            cmake {
+                // whisper.cpp solo para ARM de 64 bits (todas las tablets y celulares de los últimos años)
+                abiFilters += listOf("arm64-v8a")
+                // Páginas de 16 KB: necesario en Android 15+ en algunos equipos nuevos
+                arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+            }
         }
     }
 
@@ -31,6 +41,12 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     buildFeatures {
         compose = true

@@ -53,6 +53,8 @@ data class Clase(
     val envivo get() = File(dir, "envivo.txt")
     /** Transcripción buena hecha por Whisper en casa */
     val transcripcion get() = File(dir, "transcripcion.txt")
+    /** Existe si la transcripción se hizo en la tablet (sin internet); guarda el modelo usado */
+    val marcaLocal get() = File(dir, "transcripcion_local.txt")
     /** Segmentos con tiempo de la transcripción (para saltar al audio) */
     val segmentos get() = File(dir, "segmentos.json")
     val marcadores get() = File(dir, "marcadores.json")

@@ -72,6 +72,16 @@ class Prefs(ctx: Context) {
     val listo: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank() || mistralKey.isNotBlank() ||
             (cfCuenta.isNotBlank() && cfToken.isNotBlank()) || usarOvh
 
+    /* --- Transcripción sin internet con whisper.cpp --- */
+    /** Transcribir en la tablet en lugar de subir el audio */
+    var transcribirLocal: Boolean
+        get() = sp.getBoolean("transcribirLocal", false)
+        set(v) = sp.edit().putBoolean("transcribirLocal", v).apply()
+    /** "tiny", "base" o "small" */
+    var modeloWhisper: String
+        get() = sp.getString("modeloWhisper", "base") ?: "base"
+        set(v) = sp.edit().putString("modeloWhisper", v).apply()
+
     /** Procesar solas las clases nuevas en cuanto haya Wi-Fi (al llegar a casa) */
     var autoWifi: Boolean
         get() = sp.getBoolean("autoWifi", true)
