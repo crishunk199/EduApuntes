@@ -3,6 +3,7 @@ name: Compilar APK
 on:
   push:
     branches: [ main ]
+  pull_request:          # compila para revisar, pero no publica
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,7 @@ jobs:
       # Link fijo de descarga directa:
       # https://github.com/crishunk199/EduApuntes/releases/latest/download/EduApuntes.apk
       - name: Publicar versión
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

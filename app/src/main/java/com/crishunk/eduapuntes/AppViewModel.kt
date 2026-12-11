@@ -152,6 +152,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun procesar(c: Clase, accion: Accion) {
+        // Transcribir en la tablet no necesita ninguna IA en la nube
+        if (accion == Accion.TRANSCRIBIR && WhisperLocal.activa(getApplication())) {
+            Procesador.encolar(getApplication(), c.id, accion); return
+        }
         if (!tieneClave) { error = "Primero configura tu IA gratuita (Gemini o Groq) en Ajustes."; return }
         Procesador.encolar(getApplication(), c.id, accion)
     }
@@ -240,6 +244,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 Diagnostico.ejecutar(getApplication(), prefs) { txt -> viewModelScope.launch { avance(txt) } }
             }
+        }
+    }
+
+    /* ------------------- Transcripción en la tablet (whisper.cpp) ------------------- */
+
+    var descargaWhisper by mutableStateOf<Int?>(null); private set
+    /** Cambia cuando se descarga o borra un modelo, para refrescar Ajustes */
+    var versionWhisper by mutableStateOf(0); private set
+    var probandoWhisper by mutableStateOf(false); private set
+
+    fun descargarWhisper(m: ModeloWhisper) {
+        if (descargaWhisper != null) return
+        descargaWhisper = 0
+        viewModelScope.launch {
+            try {
+                WhisperLocal.descargar(getApplication(), m) { p -> viewModelScope.launch { descargaWhisper = p } }
+            } catch (e: Exception) {
+                error = "No se pudo descargar el modelo «${m.titulo}»: ${e.message}"
+            } finally {
+                descargaWhisper = null
+                versionWhisper++
+            }
+        }
+    }
+
+    fun borrarWhisper(m: ModeloWhisper) {
+        WhisperLocal.borrar(getApplication(), m)
+        versionWhisper++
+    }
+
+    /** Transcribe el primer minuto de la clase grabada más reciente y mide la velocidad */
+    fun probarWhisper(m: ModeloWhisper, avance: (String) -> Unit) {
+        if (probandoWhisper) return
+        if (Progreso.claseId.value != null) { avance("Espera a que termine lo que se está procesando y vuelve a probar."); return }
+        val c = repo.clases().firstOrNull { it.audio.exists() && Audio.duracionWav(it.audio) >= 10 }
+            ?: run { avance("Primero graba una clase (aunque sea de prueba, de 1 minuto) para medir la velocidad."); return }
+        probandoWhisper = true
+        avance("Probando con «${c.materia} · ${c.tituloVisible}»…")
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.Default) {
+                runCatching {
+                    WhisperLocal.probar(getApplication(), m, c.audio) { txt -> viewModelScope.launch { avance(txt) } }
+                }
+            }
+            avance(r.getOrElse { "✗ ${it.message ?: it.javaClass.simpleName}" })
+            probandoWhisper = false
         }
     }
 

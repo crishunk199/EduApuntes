@@ -26,7 +26,9 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 ## Sin internet (más grande)
 - [ ] Cambiar Vosk por **sherpa-onnx** con Silero VAD y un modelo español (Fast-Conformer CTC o Moonshine base-es) para el texto en vivo.
   - Primero: instalar el APK de demo de sherpa-onnx en la MatePad y medir latencia y temperatura.
-- [ ] Transcripción final 100 % en la tablet con **Parakeet TDT 0.6B v3** (int8 solo-MatMul), de noche y con la tablet cargando.
+- [x] Transcripción final 100 % en la tablet con **whisper.cpp** v1.9.6 (C++ por JNI): modelos tiny/base/small en q5, cortes en silencios, prueba de velocidad (v4).
+- [ ] Compilar una segunda versión de ggml para procesadores con ARMv8.2 (fp16/dotprod) y elegirla al abrir la app: más velocidad en tablets nuevas.
+- [ ] Probar **Parakeet TDT 0.6B v3** (whisper.cpp ya lo soporta desde 1.9) y comparar con Whisper small en español.
 
 ## Entrega 3
 - [ ] Lecturas en PDF por materia, con preguntas sobre ellas.

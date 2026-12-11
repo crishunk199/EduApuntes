@@ -170,6 +170,8 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
     val transcripcion = remember(v, id) { c.transcripcion.takeIf { it.exists() }?.readText() }
     val envivo = remember(v, id) { c.envivo.takeIf { it.exists() }?.readText() }
     val apuntes = remember(v, id) { c.apuntes.takeIf { it.exists() }?.readText() }
+    val local = remember(v, id) { WhisperLocal.activa(ctx) }
+    val hechaEnTablet = remember(v, id) { c.marcaLocal.exists() }
     val marcas = remember(v, id) { Marcas.leer(c) }
     val tareas = remember(v, id) { tareasDe(c) }
     var tab by remember(id) { mutableIntStateOf(0) }
@@ -204,12 +206,14 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (apuntes == null) {
                         Button(onClick = { vm.procesar(c, Accion.TODO) }, enabled = !ocupado && c.audio.exists()) { Text("Organizar con IA") }
+                        if (local && transcripcion == null) OutlinedButton(onClick = { vm.procesar(c, Accion.TRANSCRIBIR) },
+                            enabled = !ocupado && c.audio.exists()) { Text("Transcribir en la tablet") }
                         if (envivo != null) OutlinedButton(onClick = { vm.procesar(c, Accion.RAPIDO) }, enabled = !ocupado) {
                             Text("Rápido (sin subir audio)")
                         }
                     } else {
                         Button(onClick = { vm.procesar(c, Accion.ORGANIZAR) }, enabled = !ocupado) { Text("Reorganizar") }
-                        OutlinedButton(onClick = { vm.procesar(c, Accion.TODO) }, enabled = !ocupado && c.audio.exists()) {
+                        OutlinedButton(onClick = { vm.procesar(c, Accion.REHACER) }, enabled = !ocupado && c.audio.exists()) {
                             Text("Transcribir de nuevo y organizar")
                         }
                     }
@@ -238,13 +242,16 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
                     } else Vacio("Todavía no hay apuntes. Se organizan solos al conectarte a Wi-Fi, o toca «Organizar con IA».")
 
                     1 -> if (transcripcion != null) Column(Modifier.fillMaxSize()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (hechaEnTablet) "📱 Hecha en la tablet, sin internet" else "", Modifier.weight(1f).padding(start = 8.dp),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             TextButton(onClick = { editando = true }, enabled = !ocupado) {
                                 Icon(Icons.Filled.Edit, null); Spacer(Modifier.width(4.dp)); Text("Corregir")
                             }
                         }
                         SelectionContainer { Text(transcripcion, Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) }
-                    } else Vacio("La transcripción completa la hace la IA en casa.")
+                    } else Vacio(if (local) "Toca «Transcribir en la tablet»: se hace sin internet. Conviene dejar la tablet cargando."
+                        else "La transcripción completa la hace la IA en casa.")
 
                     else -> if (envivo != null) SelectionContainer {
                         Text(envivo, Modifier.verticalScroll(rememberScrollState()).padding(16.dp))

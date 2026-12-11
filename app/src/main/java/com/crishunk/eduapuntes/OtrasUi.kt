@@ -122,6 +122,9 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             HorizontalDivider()
+            TranscribirEnTablet(vm)
+
+            HorizontalDivider()
             Titulo("IA principal (gratis)")
             Text("Es la que se usa primero. Si falla o llega a su límite, la app pasa sola a las de respaldo.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,5 +236,71 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Guardar") }
         }
+    }
+}
+
+/* ===================== Transcribir en la tablet (whisper.cpp) ===================== */
+
+@Composable
+private fun TranscribirEnTablet(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val pr = vm.prefs
+    var activo by remember { mutableStateOf(pr.transcribirLocal) }
+    var modelo by remember { mutableStateOf(ModeloWhisper.de(pr.modeloWhisper)) }
+    var prueba by remember { mutableStateOf("") }
+    val vw = vm.versionWhisper
+    val listo = remember(vw, modelo) { WhisperLocal.listo(ctx, modelo) }
+    val compatible = remember { WhisperLocal.compatible }
+
+    Titulo("Transcribir en la tablet (sin internet)")
+    Text("La transcripción completa se hace en tu dispositivo con whisper.cpp: el audio no se sube a ningún lado y no gasta datos. " +
+        "Tarda más que en la nube, así que conviene dejar la tablet cargando. Los apuntes los sigue armando la IA cuando hay internet.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    if (!compatible) {
+        Text("Este dispositivo no es compatible (se necesita un procesador ARM de 64 bits).", color = MaterialTheme.colorScheme.error)
+        return
+    }
+
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModeloWhisper.entries.forEach { m ->
+            FilterChip(selected = modelo == m, onClick = {
+                modelo = m; pr.modeloWhisper = m.clave; prueba = ""
+            }, label = { Text("${m.titulo} · ${m.mb} MB") })
+        }
+    }
+    Text(modelo.nota, style = MaterialTheme.typography.bodySmall)
+
+    val d = vm.descargaWhisper
+    when {
+        d != null -> {
+            LinearProgressIndicator(progress = { d / 100f }, modifier = Modifier.fillMaxWidth())
+            Text("Descargando… $d %", style = MaterialTheme.typography.bodySmall)
+        }
+        !listo -> Button(onClick = { vm.descargarWhisper(modelo) }) { Text("Descargar modelo (${modelo.mb} MB)") }
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ Modelo «${modelo.titulo}» instalado.", Modifier.weight(1f))
+            TextButton(onClick = {
+                if (activo) { activo = false; pr.transcribirLocal = false }
+                vm.borrarWhisper(modelo)
+            }) { Text("Borrar") }
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Usar la tablet para transcribir")
+            Text(if (listo) "Al terminar cada clase se transcribe sola, sin internet, si la batería no está baja."
+                else "Primero descarga el modelo.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = activo && listo, enabled = listo, onCheckedChange = { activo = it; pr.transcribirLocal = it })
+    }
+
+    if (listo) OutlinedButton(onClick = { vm.probarWhisper(modelo) { prueba = it } }, enabled = !vm.probandoWhisper) {
+        Text(if (vm.probandoWhisper) "Midiendo…" else "Medir velocidad (1 min de tu última clase)")
+    }
+    if (prueba.isNotBlank()) Card(Modifier.fillMaxWidth()) {
+        Text(prueba, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
     }
 }
