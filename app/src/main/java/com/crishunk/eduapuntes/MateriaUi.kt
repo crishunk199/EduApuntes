@@ -39,7 +39,7 @@ fun MateriaScreen(vm: AppViewModel, id: String, abrirMenu: () -> Unit) {
     val v = vm.version
     val clases = vm.clasesDe(m.id)
     val minutos = clases.sumOf { it.duracionSeg } / 60
-    val pestanas = listOf("Clases", "Guía", "Glosario", "Autores", "Tareas")
+    val pestanas = listOf("Clases", "Repasar", "Guía", "Glosario", "Autores", "Tareas")
 
     Scaffold(
         topBar = {
@@ -78,9 +78,10 @@ fun MateriaScreen(vm: AppViewModel, id: String, abrirMenu: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     0 -> PestanaClases(vm, m, clases)
-                    1 -> PestanaGuia(vm, m, v)
-                    2 -> PestanaGlosario(vm, m, clases)
-                    3 -> PestanaAutores(m, clases)
+                    1 -> PestanaRepaso(vm, m, clases, v)
+                    2 -> PestanaGuia(vm, m, v)
+                    3 -> PestanaGlosario(vm, m, clases)
+                    4 -> PestanaAutores(m, clases)
                     else -> PestanaTareas(vm, clases)
                 }
             }
@@ -88,8 +89,8 @@ fun MateriaScreen(vm: AppViewModel, id: String, abrirMenu: () -> Unit) {
     }
 
     if (tema) DialogoTema(m, diario = false, onCancel = { tema = false }) { t, tipo -> tema = false; vm.empezarClase(m, t, tipo) }
-    if (editar) DialogoMateria(m, onCancel = { editar = false }) { n, s, col ->
-        editar = false; vm.editarMateria(m.copy(nombre = n, semestre = s, color = col))
+    if (editar) DialogoMateria(m, onCancel = { editar = false }) { n, s, col, a ->
+        editar = false; vm.editarMateria(m.copy(nombre = n, semestre = s, color = col, asesor = a))
     }
 }
 
@@ -244,10 +245,10 @@ fun MateriasScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
         }
     }
 
-    if (nueva) DialogoMateria(null, onCancel = { nueva = false }) { n, s, c -> nueva = false; vm.agregarMateria(n, s, c) }
+    if (nueva) DialogoMateria(null, onCancel = { nueva = false }) { n, s, c, a -> nueva = false; vm.agregarMateria(n, s, c, a) }
     editar?.let { m ->
-        DialogoMateria(m, onCancel = { editar = null }, onEliminar = { editar = null; borrar = m }) { n, s, c ->
-            editar = null; vm.editarMateria(m.copy(nombre = n, semestre = s, color = c))
+        DialogoMateria(m, onCancel = { editar = null }, onEliminar = { editar = null; borrar = m }) { n, s, c, a ->
+            editar = null; vm.editarMateria(m.copy(nombre = n, semestre = s, color = c, asesor = a))
         }
     }
     borrar?.let { m -> ConfirmarBorrarMateria(vm, m) { borrar = null } }
@@ -304,10 +305,11 @@ fun DialogoMateria(
     inicial: Materia?,
     onCancel: () -> Unit,
     onEliminar: (() -> Unit)? = null,
-    onOk: (String, String, Long) -> Unit,
+    onOk: (String, String, Long, String) -> Unit,
 ) {
     var nombre by remember { mutableStateOf(inicial?.nombre ?: "") }
     var semestre by remember { mutableStateOf(inicial?.semestre ?: "") }
+    var asesor by remember { mutableStateOf(inicial?.asesor ?: "") }
     var color by remember { mutableStateOf(inicial?.color ?: COLORES.random()) }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -316,6 +318,8 @@ fun DialogoMateria(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre") }, singleLine = true)
                 OutlinedTextField(semestre, { semestre = it }, label = { Text("Semestre (ej. 3.er semestre)") }, singleLine = true)
+                OutlinedTextField(asesor, { asesor = it }, label = { Text("Asesor(a) o maestro(a)") }, singleLine = true,
+                    supportingText = { Text("Sale en la portada de los trabajos en PDF") })
                 Text("Color", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     COLORES.forEach { c ->
@@ -331,7 +335,7 @@ fun DialogoMateria(
                 }
             }
         },
-        confirmButton = { Button(onClick = { onOk(nombre.trim(), semestre.trim(), color) }, enabled = nombre.isNotBlank()) { Text("Guardar") } },
+        confirmButton = { Button(onClick = { onOk(nombre.trim(), semestre.trim(), color, asesor.trim()) }, enabled = nombre.isNotBlank()) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } }
     )
 }
@@ -431,3 +435,70 @@ fun DialogoBloque(materias: List<Materia>, onCancel: () -> Unit, onOk: (Materia,
 }
 
 private fun normalizarHora(h: String) = h.split(":").let { "%02d:%s".format(it[0].toInt(), it[1]) }
+
+/* ============================ Tarjetas de repaso ============================ */
+
+@Composable
+private fun PestanaRepaso(vm: AppViewModel, m: Materia, clases: List<Clase>, version: Int) {
+    val repaso = remember(m.id) { vm.repaso(m) }
+    val todas = remember(m.id, version, clases.size) { repaso.tarjetas(clases) }
+    var cola by remember(todas) { mutableStateOf(Repaso.deHoy(todas)) }
+    var falladas by remember(todas) { mutableStateOf(setOf<String>()) }
+    var ver by remember { mutableStateOf(false) }
+    var hechasHoy by remember(todas) { mutableIntStateOf(0) }
+    val dominadas = todas.count { it.caja >= 4 }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (todas.isEmpty()) {
+            Text("Todavía no hay tarjetas. Salen solas de los conceptos de tus apuntes: organiza una clase con IA y aparecerán aquí.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+        Text("${todas.size} conceptos · $dominadas dominados · ${cola.size} por repasar hoy",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LinearProgressIndicator(progress = { if (todas.isEmpty()) 0f else dominadas / todas.size.toFloat() }, modifier = Modifier.fillMaxWidth())
+
+        val t = cola.firstOrNull()
+        if (t == null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("🎉 Listo por hoy", style = MaterialTheme.typography.titleLarge)
+                    Text(if (hechasHoy > 0) "Repasaste $hechasHoy tarjetas." else "No te toca repasar nada hoy.")
+                    todas.filter { it.caja > 0 }.minByOrNull { it.proxima }?.let {
+                        Text("Siguiente repaso: ${it.proxima}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            return@Column
+        }
+
+        Card(Modifier.fillMaxWidth().weight(1f)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (t.caja == 0) "Nueva" else "Caja ${t.caja} de 5", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                Text(t.frente, style = MaterialTheme.typography.headlineSmall)
+                if (ver) {
+                    HorizontalDivider()
+                    Text(t.reverso, style = MaterialTheme.typography.bodyLarge)
+                    Text("De: ${t.origen}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else Text("Intenta explicarlo con tus palabras antes de ver la respuesta.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (!ver) Button(onClick = { ver = true }, Modifier.fillMaxWidth().height(52.dp)) { Text("Ver respuesta") }
+        else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                repaso.guardar(Leitner.responder(t, sabia = false))
+                // Se vuelve a preguntar al final de esta sesión (una vez)
+                cola = cola.drop(1) + if (t.clave !in falladas) listOf(t) else emptyList()
+                falladas = falladas + t.clave
+                ver = false; hechasHoy++
+            }, Modifier.weight(1f).height(52.dp)) { Text("No me la sabía") }
+            Button(onClick = {
+                if (t.clave !in falladas) repaso.guardar(Leitner.responder(t, sabia = true))
+                cola = cola.drop(1); ver = false; hechasHoy++
+            }, Modifier.weight(1f).height(52.dp)) { Text("Me la sabía") }
+        }
+    }
+}

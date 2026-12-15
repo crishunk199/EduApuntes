@@ -29,6 +29,33 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 - **PDF tamaño carta** de una clase, de la guía, del glosario o de todos los apuntes de una materia.
 - **Reproductor** del audio de cada clase.
 
+## Novedades v5 (auditoría y funciones para mis clases)
+**Para entregar trabajos**
+- **Reporte con mi estilo** (pestaña *Reporte* de cada clase o diario): la IA escribe un reporte de clase o un análisis de la práctica con mis reglas de redacción (frase temática; 100–150 palabras y 4–5 oraciones por párrafo; oraciones de máx. 25 palabras; comas solo con marcadores; sin «en conclusión»). Se le puede dar un enfoque, por ejemplo «analízalo desde Bourdieu».
+- **Revisor de redacción sin internet**: cuenta palabras y oraciones de cada párrafo y avisa qué no cumple o qué frase suena a IA. Si hay fallas, la IA corrige solo esos párrafos.
+- **PDF con portada** tamaño carta: universidad, licenciatura, grupo, materia, título, «Presenta», «Asesor(a)», lugar y fecha; letra de 12, interlineado 1.5 y títulos en mayúsculas centrados. Los datos se llenan una vez en Ajustes → *Mis datos*, y el asesor en cada materia.
+
+**Para estudiar**
+- **Tarjetas de repaso** (pestaña *Repasar* de cada materia): salen solas de los conceptos de los apuntes y usan el sistema Leitner (lo que fallas regresa a la caja 1; lo que sabes se espera 1, 3, 7, 16 y 35 días).
+- **Transcripción por tiempos**: tocar una frase lleva a ese momento del audio, y la frase que suena se resalta.
+- **Velocidad** 1× a 2× y botón de −10 s en el reproductor.
+- Los apuntes de cada clase toman en cuenta **el resumen de la clase anterior** de la materia y agregan «Relación con la clase anterior».
+- Los **diarios de campo** usan los datos de mis prácticas (escuela, grado, grupo, comunidad).
+
+**En clase**
+- **Pausa** para el receso: no se graba ni cuenta el tiempo, y los marcadores siguen cayendo en el segundo correcto.
+
+**Confiabilidad** (auditoría)
+- Si Android cierra la app en plena clase, **la grabación ya no se pierde**: se guarda al disco cada 5 s y al abrir la app se repara sola.
+- Los archivos se guardan de forma segura (temporal + renombrar): un cierre a la mitad ya no deja una clase «desaparecida».
+- La transcripción en la nube **guarda cada parte**: si se cae el internet, sigue desde donde iba.
+- Un error del micrófono ya no cierra la app.
+- **Silero VAD** (C++, dentro de whisper.cpp): la transcripción en la tablet se salta los silencios y el ruido del salón, va más rápido e inventa menos frases.
+- Avance de la transcripción en la notificación.
+- Ajustes → *Espacio*: cuánto ocupan las grabaciones (≈115 MB/h) y opción de comprimirlas (≈5 veces menos) cuando ya tienen apuntes.
+- Ajustes → *Que Android no detenga la app*: acceso directo para quitar la optimización de batería (importante en Huawei).
+- Pruebas automáticas (JUnit) del revisor de redacción, las tarjetas y la reparación de grabaciones; corren en cada compilación.
+
 ## Transcribir sin internet (v4, whisper.cpp)
 La transcripción buena también se puede hacer **en la tablet, sin subir el audio**, con [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (C++).
 1. ☰ → **Ajustes** → *Transcribir en la tablet*: elige un modelo y descárgalo una vez (con internet).

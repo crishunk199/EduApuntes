@@ -85,13 +85,15 @@ Java_com_crishunk_eduapuntes_WhisperNativo_infoSistema(JNIEnv *env, jclass) {
 
 /**
  * Transcribe [audio] (float, 16 kHz, mono) en español.
+ * [jvad]: ruta del modelo Silero VAD, o "" para no usarlo. Con VAD, los tiempos
+ * de los segmentos siguen siendo los del audio original.
  * Regresa los segmentos ("inicio\tfin\ttexto", en centésimas de segundo)
  * o null si se canceló o hubo un error.
  */
 JNIEXPORT jobjectArray JNICALL
 Java_com_crishunk_eduapuntes_WhisperNativo_transcribir(
         JNIEnv *env, jclass, jlong ptr, jfloatArray jaudio, jint hilos,
-        jstring jprompt, jobject avance) {
+        jstring jprompt, jstring jvad, jobject avance) {
 
     auto *ctx = reinterpret_cast<whisper_context *>(ptr);
     if (ctx == nullptr || jaudio == nullptr) return nullptr;
@@ -106,6 +108,14 @@ Java_com_crishunk_eduapuntes_WhisperNativo_transcribir(
         const char *p = env->GetStringUTFChars(jprompt, nullptr);
         prompt = p;
         env->ReleaseStringUTFChars(jprompt, p);
+    }
+
+    // VAD (Silero): salta silencios y ruido. Menos tiempo y menos frases inventadas.
+    std::string vad;
+    if (jvad != nullptr) {
+        const char *v = env->GetStringUTFChars(jvad, nullptr);
+        vad = v;
+        env->ReleaseStringUTFChars(jvad, v);
     }
 
     DatosAvance datos{env, nullptr, nullptr};
@@ -132,6 +142,13 @@ Java_com_crishunk_eduapuntes_WhisperNativo_transcribir(
     wp.progress_callback_user_data = &datos;
     wp.abort_callback = debeAbortar;
     wp.abort_callback_user_data = nullptr;
+    if (!vad.empty()) {
+        wp.vad = true;
+        wp.vad_model_path = vad.c_str();
+        wp.vad_params = whisper_vad_default_params();
+        wp.vad_params.min_silence_duration_ms = 600; // pausas del profesor al escribir en el pizarrón
+        wp.vad_params.speech_pad_ms = 250;           // no cortar el inicio ni el final de las palabras
+    }
 
     const int r = whisper_full(ctx, wp, audio.data(), (int) audio.size());
     if (r != 0 || g_cancelar.load()) {

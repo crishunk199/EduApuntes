@@ -98,7 +98,7 @@ class Procesador(private val ctx: Context, private val detenido: () -> Boolean =
     private val repo = Repo(ctx)
     private val prefs = Prefs(ctx)
     private val cascada = crearIA(prefs)
-    private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it })
+    private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it }, prefs.practicas)
 
     suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
         when (accion) {
@@ -107,7 +107,7 @@ class Procesador(private val ctx: Context, private val detenido: () -> Boolean =
                 if (!(WhisperLocal.activa(ctx) && c.transcripcion.exists())) transcribir(c)
                 organizar(c, c.transcripcion.readText())
             }
-            Accion.REHACER -> { transcribir(c); organizar(c, c.transcripcion.readText()) }
+            Accion.REHACER -> { File(c.dir, "partes").deleteRecursively(); transcribir(c); organizar(c, c.transcripcion.readText()) }
             Accion.TRANSCRIBIR -> transcribir(c)
             Accion.TRANSCRIBIR_SI_FALTA -> if (!c.transcripcion.exists()) transcribir(c) else Unit
             Accion.ORGANIZAR -> organizar(c, mejorTexto(c))
@@ -124,7 +124,8 @@ class Procesador(private val ctx: Context, private val detenido: () -> Boolean =
     private fun transcribir(c: Clase) {
         if (!c.audio.exists()) throw IOException("Esta clase no tiene audio.")
         if (WhisperLocal.activa(ctx)) return transcribirEnTablet(c)
-        val carpeta = File(c.dir, "partes").apply { deleteRecursively(); mkdirs() }
+        // Cada tramo ya transcrito se guarda: si se cae el internet a la mitad, se sigue desde ahí
+        val carpeta = File(c.dir, "partes").apply { mkdirs(); listFiles()?.filter { it.extension == "m4a" }?.forEach { it.delete() } }
         val total = Audio.duracionWav(c.audio)
         if (total < 1) throw IOException("El audio está vacío.")
         val largo = 28 * 60L
@@ -134,25 +135,57 @@ class Procesador(private val ctx: Context, private val detenido: () -> Boolean =
         for (k in 0 until n) {
             val desde = k * largo
             val hasta = minOf(total, desde + largo)
-            val (t, s) = cascada.transcribirTramo(c.audio, desde, hasta, sb.toString(), carpeta) { Progreso.mensaje.value = it }
+            if (detenido()) throw IOException("Se detuvo la transcripción.")
+            val guardado = File(carpeta, "tramo_%03d.json".format(k))
+            val (t, s) = leerTramo(guardado) ?: cascada.transcribirTramo(c.audio, desde, hasta, sb.toString(), carpeta) {
+                Progreso.mensaje.value = if (n > 1) "Parte ${k + 1} de $n · $it" else it
+            }.also { guardarTramo(guardado, it) }
             if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else "\n\n").append(t)
             segs += s
         }
         carpeta.deleteRecursively()
         if (sb.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
-        c.transcripcion.writeText(sb.toString())
+        c.transcripcion.escribirSeguro(sb.toString())
         c.marcaLocal.delete()
         Segmentos.guardar(c, segs)
     }
+
+    private var ultimaNotificacion = 0L
+
+    /** Muestra el avance en la notificación (cada 5 s), para verlo sin abrir la app */
+    private fun notificarAvance(msg: String) {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaNotificacion < 5_000) return
+        ultimaNotificacion = ahora
+        runCatching {
+            ctx.getSystemService(NotificationManager::class.java).notify(2, notificacion(msg.substringBefore(" · conviene"), progreso = true))
+        }
+    }
+
+    private fun guardarTramo(f: File, r: Pair<String, List<Segmento>>) {
+        val arr = org.json.JSONArray()
+        r.second.forEach { arr.put(org.json.JSONObject().put("inicio", it.inicio).put("fin", it.fin).put("texto", it.texto)) }
+        f.escribirSeguro(org.json.JSONObject().put("texto", r.first).put("segmentos", arr).toString())
+    }
+
+    private fun leerTramo(f: File): Pair<String, List<Segmento>>? = runCatching {
+        if (!f.exists()) return null
+        val j = org.json.JSONObject(f.readText())
+        val arr = j.getJSONArray("segmentos")
+        j.getString("texto") to (0 until arr.length()).map { i ->
+            val x = arr.getJSONObject(i)
+            Segmento(x.getDouble("inicio"), x.getDouble("fin"), x.getString("texto"))
+        }
+    }.getOrNull()
 
     /** Con whisper.cpp en la tablet: el audio no sale del dispositivo */
     private fun transcribirEnTablet(c: Clase) {
         val m = ModeloWhisper.de(prefs.modeloWhisper)
         val tema = listOf(c.materia, c.titulo).filter { it.isNotBlank() }.joinToString(": ")
         val (texto, segs) = WhisperLocal.transcribir(ctx, m, c.audio, tema,
-            avisar = { Progreso.mensaje.value = it }, detenido = detenido)
+            avisar = { Progreso.mensaje.value = it; notificarAvance(it) }, detenido = detenido)
         if (texto.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
-        c.transcripcion.writeText(texto)
+        c.transcripcion.escribirSeguro(texto)
         c.marcaLocal.writeText(m.clave)
         Segmentos.guardar(c, segs)
     }
@@ -166,10 +199,22 @@ class Procesador(private val ctx: Context, private val detenido: () -> Boolean =
         }
     }
 
+    /** Resumen de la clase anterior de la misma materia (para que los apuntes tengan continuidad) */
+    private fun resumenAnterior(c: Clase): String {
+        if (c.esDiario) return ""
+        val previa = repo.clasesDe(c.materiaId)
+            .filter { it.fecha < c.fecha && it.tieneApuntes && !it.esDiario }
+            .maxByOrNull { it.fecha } ?: return ""
+        val md = previa.apuntes.readText()
+        val resumen = md.substringAfter("## Resumen", "").substringBefore("\n## ").trim()
+        return if (resumen.isBlank()) "" else "(${previa.fechaIso}, ${previa.tituloVisible}) ${resumen.take(900)}"
+    }
+
     private fun organizar(c: Clase, texto: String) {
         if (texto.isBlank()) throw IOException("No hay texto para organizar todavía.")
-        val md = organizer.organizar(c, texto, textoMarcas(c)) { Progreso.mensaje.value = it }
-        c.apuntes.writeText(md)
+        val md = organizer.organizar(c, texto, textoMarcas(c), resumenAnterior(c)) { Progreso.mensaje.value = it }
+        c.apuntes.escribirSeguro(md)
+        if (prefs.ahorrarEspacio) Audio.comprimirClase(c)
     }
 
     suspend fun lote(ids: List<String>?, accion: Accion): Int = lock.withLock {

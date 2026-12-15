@@ -30,9 +30,12 @@ class RecordingService : Service() {
     companion object {
         private const val ACTION_START = "start"
         private const val ACTION_STOP = "stop"
+        private const val ACTION_PAUSA = "pausa"
         private const val CHANNEL = "grabacion"
 
         val recording = MutableStateFlow(false)
+        /** En pausa (receso): el tiempo y el audio no avanzan */
+        val pausado = MutableStateFlow(false)
         val seconds = MutableStateFlow(0L)
         val currentId = MutableStateFlow<String?>(null)
         /** Frases ya reconocidas y frase en curso */
@@ -58,6 +61,11 @@ class RecordingService : Service() {
             )
         }
 
+        /** Pausa o reanuda la grabación */
+        fun alternarPausa(ctx: Context) {
+            ctx.startService(Intent(ctx, RecordingService::class.java).setAction(ACTION_PAUSA))
+        }
+
         fun stop(ctx: Context) {
             ctx.startService(Intent(ctx, RecordingService::class.java).setAction(ACTION_STOP))
         }
@@ -74,6 +82,13 @@ class RecordingService : Service() {
         when (intent?.action) {
             ACTION_START -> Repo(this).clase(intent.getStringExtra("id") ?: "")?.let { iniciar(it) }
             ACTION_STOP -> detener()
+            ACTION_PAUSA -> recorder?.let { r ->
+                r.pausado = !r.pausado
+                pausado.value = r.pausado
+                val c = clase
+                if (c != null) getSystemService(NotificationManager::class.java).notify(1,
+                    notificacion((if (r.pausado) "⏸ En pausa: " else "Grabando: ") + c.materia))
+            }
         }
         return START_NOT_STICKY
     }
@@ -87,6 +102,7 @@ class RecordingService : Service() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EduApuntes:grabar").apply { acquire() }
 
+        pausado.value = false
         currentId.value = c.id
         textoFinal.value = ""
         parcial.value = ""
@@ -107,21 +123,34 @@ class RecordingService : Service() {
             null
         }
 
-        recorder = WavRecorder(c.audio) { buf, n -> subt?.alimentar(buf, n) }.also { it.start() }
+        val r = WavRecorder(c.audio) { buf, n -> subt?.alimentar(buf, n) }
+        try {
+            r.start()
+        } catch (e: Exception) {
+            avisoSubtitulos.value = "No se pudo abrir el micrófono: ${e.message}. Cierra otras apps que lo usen y vuelve a intentar."
+            detener()
+            return
+        }
+        recorder = r
         recording.value = true
 
-        val inicio = System.currentTimeMillis()
+        // El tiempo sale del audio guardado: así las pausas no cuentan y los marcadores caen justo
         tick = scope.launch {
-            while (isActive) { seconds.value = (System.currentTimeMillis() - inicio) / 1000; delay(500) }
+            while (isActive) {
+                seconds.value = r.segundos
+                r.error?.let { avisoSubtitulos.value = it }
+                delay(500)
+            }
         }
     }
 
     private fun detener() {
         val c = clase ?: run { stopSelf(); return }
         tick?.cancel()
-        recorder?.stop()
+        recorder?.let { it.stop(); seconds.value = it.segundos }
         recorder = null
         recording.value = false
+        pausado.value = false
         scope.launch {
             subt?.cerrar()   // termina de reconocer lo último
             subt = null

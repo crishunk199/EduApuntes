@@ -34,6 +34,8 @@ data class Materia(
     val color: Long,
     val archivada: Boolean,
     val horario: List<Bloque> = emptyList(),
+    /** Maestro o maestra que da la materia (va en la portada de los trabajos) */
+    val asesor: String = "",
 )
 
 enum class TipoClase { CLASE, DIARIO }
@@ -59,6 +61,13 @@ data class Clase(
     val segmentos get() = File(dir, "segmentos.json")
     val marcadores get() = File(dir, "marcadores.json")
     val apuntes get() = File(dir, "apuntes.md")
+    /** Reporte escrito con mi estilo de redacción (para entregar) */
+    val reporte get() = File(dir, "reporte.md")
+    /** Audio comprimido (AAC) cuando ya se procesó la clase, para ahorrar espacio */
+    val audioComprimido get() = File(dir, "audio.m4a")
+    /** El audio que se puede escuchar: el WAV original o, si ya se comprimió, el .m4a */
+    val audioReproducible get() = if (audio.exists()) audio else audioComprimido
+    val comprimido get() = !audio.exists() && audioComprimido.exists()
 
     val tieneApuntes get() = apuntes.exists() && apuntes.length() > 0
     val pendiente get() = audio.exists() && !tieneApuntes
@@ -70,6 +79,17 @@ data class Clase(
         get() = titulo.ifBlank {
             (if (esDiario) "Diario de campo del " else "Clase del ") + SimpleDateFormat("d 'de' MMMM", ES_MX).format(Date(fecha))
         }
+}
+
+/**
+ * Escribe primero a un archivo temporal y luego lo cambia de nombre: si la app se cierra a la mitad,
+ * queda el archivo anterior completo en lugar de uno cortado (y la clase no "desaparece").
+ */
+fun File.escribirSeguro(texto: String) {
+    parentFile?.mkdirs()
+    val tmp = File(parentFile, "$name.tmp")
+    tmp.writeText(texto)
+    if (!tmp.renameTo(this)) { delete(); if (!tmp.renameTo(this)) { writeText(texto); tmp.delete() } }
 }
 
 /* ------------------------------- Marcadores ------------------------------- */
@@ -96,7 +116,7 @@ object Marcas {
         (leer(c) + m).forEach {
             arr.put(JSONObject().put("seg", it.seg).put("tipo", it.tipo.name).put("contexto", it.contexto))
         }
-        c.marcadores.writeText(arr.toString(2))
+        c.marcadores.escribirSeguro(arr.toString(2))
     }
 }
 
@@ -118,7 +138,7 @@ object Segmentos {
     fun guardar(c: Clase, lista: List<Segmento>) {
         val arr = JSONArray()
         lista.forEach { arr.put(JSONObject().put("inicio", it.inicio).put("fin", it.fin).put("texto", it.texto)) }
-        c.segmentos.writeText(arr.toString())
+        c.segmentos.escribirSeguro(arr.toString())
     }
 
     /** Texto dicho alrededor de un momento (para los marcadores) */
@@ -153,6 +173,7 @@ class Repo(ctx: Context) {
                 semestre = j.optString("semestre"),
                 color = j.optLong("color", COLORES[0]),
                 archivada = j.optBoolean("archivada"),
+                asesor = j.optString("asesor"),
                 horario = (0 until h.length()).map { k ->
                     val b = h.getJSONObject(k)
                     Bloque(b.getInt("dia"), b.getString("inicio"), b.getString("fin"))
@@ -170,13 +191,13 @@ class Repo(ctx: Context) {
             m.horario.forEach { h.put(JSONObject().put("dia", it.dia).put("inicio", it.inicio).put("fin", it.fin)) }
             arr.put(
                 JSONObject().put("id", m.id).put("nombre", m.nombre).put("semestre", m.semestre)
-                    .put("color", m.color).put("archivada", m.archivada).put("horario", h)
+                    .put("color", m.color).put("archivada", m.archivada).put("horario", h).put("asesor", m.asesor)
             )
         }
-        materiasFile.writeText(arr.toString(2))
+        materiasFile.escribirSeguro(arr.toString(2))
     }
 
-    fun agregarMateria(nombre: String, semestre: String, color: Long? = null): Materia {
+    fun agregarMateria(nombre: String, semestre: String, color: Long? = null, asesor: String = ""): Materia {
         val lista = materias()
         val m = Materia(
             id = UUID.randomUUID().toString().take(8),
@@ -184,6 +205,7 @@ class Repo(ctx: Context) {
             semestre = semestre.trim(),
             color = color ?: COLORES[lista.size % COLORES.size],
             archivada = false,
+            asesor = asesor.trim(),
         )
         guardarMaterias(lista + m)
         return m
@@ -228,7 +250,24 @@ class Repo(ctx: Context) {
             .put("fecha", c.fecha)
             .put("duracion", c.duracionSeg)
             .put("tipo", c.tipo.name)
-        File(c.dir, "meta.json").writeText(j.toString(2))
+        File(c.dir, "meta.json").escribirSeguro(j.toString(2))
+    }
+
+    /**
+     * Arregla grabaciones que se cortaron de golpe (app cerrada, batería, Android las mató):
+     * corrige el encabezado del WAV y la duración. Regresa cuántas se recuperaron.
+     */
+    fun reparar(excluirId: String?): Int {
+        var n = 0
+        clases().forEach { c ->
+            if (c.id == excluirId || !c.audio.exists()) return@forEach
+            var cambio = false
+            if (encabezadoIncompleto(c.audio)) { runCatching { escribirEncabezado(c.audio) }; cambio = true }
+            val d = Audio.duracionWav(c.audio)
+            if (c.duracionSeg == 0L && d > 0) { guardarClase(c.copy(duracionSeg = d)); cambio = true }
+            if (cambio) n++
+        }
+        return n
     }
 
     fun eliminarClase(c: Clase) {

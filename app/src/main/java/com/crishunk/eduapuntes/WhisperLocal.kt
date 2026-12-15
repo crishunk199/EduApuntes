@@ -31,7 +31,7 @@ object WhisperNativo {
     @JvmStatic external fun liberar(ctx: Long)
     @JvmStatic external fun cancelar()
     @JvmStatic external fun infoSistema(): String
-    @JvmStatic external fun transcribir(ctx: Long, audio: FloatArray, hilos: Int, prompt: String, avance: Avance): Array<String>?
+    @JvmStatic external fun transcribir(ctx: Long, audio: FloatArray, hilos: Int, prompt: String, vad: String, avance: Avance): Array<String>?
 }
 
 /** Modelos de whisper.cpp en español (multilingües, comprimidos q5) */
@@ -67,6 +67,18 @@ object WhisperLocal {
     }
 
     fun borrar(ctx: Context, m: ModeloWhisper) = archivo(ctx, m).delete()
+
+    /**
+     * Modelo Silero VAD (viene dentro de la app, 0.9 MB): detecta cuándo hay voz.
+     * Whisper se salta los silencios y el ruido del salón: va más rápido y no inventa frases.
+     */
+    private fun vad(ctx: Context): String = runCatching {
+        val f = File(dir(ctx), "silero-v6.2.0.bin")
+        if (!f.exists() || f.length() < 100_000) {
+            ctx.assets.open("silero-v6.2.0.bin").use { i -> FileOutputStream(f).use { o -> i.copyTo(o) } }
+        }
+        f.absolutePath
+    }.getOrDefault("")
 
     suspend fun descargar(ctx: Context, m: ModeloWhisper, progreso: (Int) -> Unit) = withContext(Dispatchers.IO) {
         val destino = archivo(ctx, m)
@@ -122,6 +134,7 @@ object WhisperLocal {
         val wctx = WhisperNativo.cargar(modelo.absolutePath)
         if (wctx == 0L) throw IOException("No se pudo abrir el modelo. Bórralo y descárgalo otra vez en Ajustes.")
 
+        var rutaVad = vad(ctx)
         val sb = StringBuilder()
         val segs = mutableListOf<Segmento>()
         val inicioReloj = System.currentTimeMillis()
@@ -147,7 +160,7 @@ object WhisperLocal {
                     }.trim()
 
                     val totalMuestras = (finMuestra - base).toDouble().coerceAtLeast(1.0)
-                    val r = WhisperNativo.transcribir(wctx, audio, hilos(), prompt) { pct ->
+                    val avance = WhisperNativo.Avance { pct ->
                         val hecho = (iniMuestra - base) + (corte - iniMuestra) * pct.coerceIn(0, 100) / 100.0
                         val global = (hecho * 100 / totalMuestras).toInt().coerceIn(0, 99)
                         val trans = (System.currentTimeMillis() - inicioReloj) / 1000
@@ -158,7 +171,13 @@ object WhisperLocal {
                                 " · conviene dejarla cargando"
                         )
                         !detenido()
-                    } ?: throw IOException(if (detenido()) "Se detuvo la transcripción." else "La transcripción en la tablet falló.")
+                    }
+                    var r = WhisperNativo.transcribir(wctx, audio, hilos(), prompt, rutaVad, avance)
+                    if (r == null && rutaVad.isNotEmpty() && !detenido()) {
+                        rutaVad = "" // si el VAD falla, se sigue sin él
+                        r = WhisperNativo.transcribir(wctx, audio, hilos(), prompt, "", avance)
+                    }
+                    if (r == null) throw IOException(if (detenido()) "Se detuvo la transcripción." else "La transcripción en la tablet falló.")
 
                     for (linea in r) {
                         val partes = linea.split('\t', limit = 3)

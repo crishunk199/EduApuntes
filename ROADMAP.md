@@ -11,15 +11,16 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 - Diagnóstico de conexión dentro de la app.
 
 ## Siguiente: entrega 2 (estudio)
-- [ ] Tarjetas de repaso con **FSRS-6** (open-spaced-repetition/FSRS-Kotlin) y exportación a **AnkiDroid** (`api-v1.1.0`, `addNotes()` en lote).
+- [x] Tarjetas de repaso con sistema Leitner (v5).
+- [ ] Pasar las tarjetas a **FSRS-6** y exportarlas a **AnkiDroid**.
 - [ ] **Mapa conceptual** con Mermaid (`mindmap`) renderizado sin internet en un WebView con mermaid.js en assets.
 - [ ] **Conexiones entre materias** (mismo autor o concepto en varias materias).
 - [ ] **Foto del pizarrón** con OCR (ML Kit text-recognition, funciona sin servicios de Google).
 
 ## Confiabilidad
-- [ ] Grabar en trozos y recuperar la grabación si la app se cierra (patrón de My Lecto).
-- [ ] Grabar Opus/AAC en paralelo y borrar el WAV al terminar de procesar (≈10 MB/h en lugar de 115 MB/h).
-- [ ] Cadena de WorkManager por etapas que guarde cada resultado: comprimir → subir → transcribir → apuntes (patrón de VoiceRecorder).
+- [x] Recuperar la grabación si la app se cierra: encabezado WAV cada 5 s y reparación al abrir (v5).
+- [x] Comprimir a AAC y borrar el WAV cuando la clase ya tiene apuntes (opcional, v5).
+- [x] La transcripción en la nube guarda cada tramo y continúa donde se quedó (v5).
 - [x] IAs de respaldo en cascada (v1.9): principal → Gemini → Mistral → Cloudflare → Groq → OVHcloud sin registro. Las que llegan a su límite descansan 20 min.
 - [ ] Guardar las claves cifradas con Android Keystore (patrón de LectureVault).
 
@@ -31,5 +32,7 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 - [ ] Probar **Parakeet TDT 0.6B v3** (whisper.cpp ya lo soporta desde 1.9) y comparar con Whisper small en español.
 
 ## Entrega 3
+- [ ] Reporte de lectura desde un PDF de la lectura (además de la clase).
+- [ ] Portada con los logos de la UPN y de la licenciatura (imágenes que elija el usuario).
 - [ ] Lecturas en PDF por materia, con preguntas sobre ellas.
 - [ ] Respaldo de apuntes en Markdown a un repo de GitHub, o exportación a Obsidian por SAF.

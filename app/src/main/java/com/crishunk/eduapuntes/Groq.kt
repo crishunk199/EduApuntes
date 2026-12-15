@@ -72,6 +72,30 @@ class Prefs(ctx: Context) {
     val listo: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank() || mistralKey.isNotBlank() ||
             (cfCuenta.isNotBlank() && cfToken.isNotBlank()) || usarOvh
 
+    /* --- Mis datos para la portada de los trabajos y el diario de campo --- */
+    private fun texto(k: String) = sp.getString(k, "") ?: ""
+    private fun guardar(k: String, v: String) = sp.edit().putString(k, v.trim()).apply()
+    var miNombre: String get() = texto("miNombre"); set(v) = guardar("miNombre", v)
+    /** Ej. "Universidad Pedagógica Nacional · Sede Huejutla, Hidalgo" */
+    var miEscuela: String get() = texto("miEscuela"); set(v) = guardar("miEscuela", v)
+    /** Ej. "Licenciatura en Pedagogía" */
+    var miCarrera: String get() = texto("miCarrera"); set(v) = guardar("miCarrera", v)
+    /** Ej. "3.er semestre — Grupo A" */
+    var miGrupo: String get() = texto("miGrupo"); set(v) = guardar("miGrupo", v)
+    /** Ej. "Huejutla de Reyes, Hidalgo" (va con la fecha en la portada) */
+    var miLugar: String get() = texto("miLugar"); set(v) = guardar("miLugar", v)
+    /** Escuela, grado, grupo y comunidad de las prácticas (para los diarios de campo) */
+    var practicas: String get() = texto("practicas"); set(v) = guardar("practicas", v)
+    /** Escribir los reportes con mis reglas de redacción */
+    var miEstilo: Boolean
+        get() = sp.getBoolean("miEstilo", true)
+        set(v) = sp.edit().putBoolean("miEstilo", v).apply()
+
+    /** Comprimir el audio de las clases que ya tienen apuntes (≈ 8 veces menos espacio) */
+    var ahorrarEspacio: Boolean
+        get() = sp.getBoolean("ahorrarEspacio", false)
+        set(v) = sp.edit().putBoolean("ahorrarEspacio", v).apply()
+
     /* --- Transcripción sin internet con whisper.cpp --- */
     /** Transcribir en la tablet en lugar de subir el audio */
     var transcribirLocal: Boolean

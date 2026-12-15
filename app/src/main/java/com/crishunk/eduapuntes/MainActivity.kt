@@ -84,6 +84,15 @@ fun App(vm: AppViewModel) {
         )
     }
 
+    vm.aviso?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { vm.aviso = null },
+            confirmButton = { TextButton(onClick = { vm.aviso = null }) { Text("Entendido") } },
+            title = { Text("Aviso") },
+            text = { Text(msg) }
+        )
+    }
+
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val p = vm.pantalla

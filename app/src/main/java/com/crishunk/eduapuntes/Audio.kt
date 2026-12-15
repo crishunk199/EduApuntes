@@ -14,6 +14,31 @@ import java.io.RandomAccessFile
  */
 object Audio {
 
+    /**
+     * Comprime el WAV de una clase ya procesada a .m4a (48 kbps, se sigue escuchando bien)
+     * y borra el WAV. Regresa los bytes liberados (0 si no se pudo).
+     */
+    fun comprimirClase(c: Clase): Long {
+        if (!c.audio.exists() || !c.transcripcion.exists()) return 0
+        val antes = c.audio.length()
+        val tmp = File(c.dir, "audio.m4a.tmp")
+        return try {
+            wavAM4a(c.audio, tmp, bitrate = 48_000)
+            // Que dure lo mismo (±2 s) antes de borrar el original
+            val r = android.media.MediaMetadataRetriever()
+            val dur = try {
+                r.setDataSource(tmp.absolutePath)
+                (r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0) / 1000
+            } catch (e: Exception) { 0L } finally { runCatching { r.release() } }
+            if (kotlin.math.abs(dur - duracionWav(c.audio)) > 2) { tmp.delete(); return 0 }
+            if (!tmp.renameTo(c.audioComprimido)) { tmp.delete(); return 0 }
+            c.audio.delete()
+            antes - c.audioComprimido.length()
+        } catch (e: Exception) {
+            tmp.delete(); 0
+        }
+    }
+
     fun duracionWav(wav: File): Long = ((wav.length() - 44).coerceAtLeast(0) / BYTES_POR_SEG)
 
     /**
