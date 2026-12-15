@@ -109,6 +109,8 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            MisDatos(vm)
+            HorizontalDivider()
             Titulo("Texto en vivo (sin internet)")
             if (vm.modeloListo) Text("✓ Modelo de voz en español instalado.")
             else {
@@ -120,6 +122,11 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                     Text(if (d < 90) "Descargando… $d%" else "Instalando…", style = MaterialTheme.typography.bodySmall)
                 } else Button(onClick = { vm.descargarModelo() }) { Text("Descargar modelo de voz") }
             }
+
+            HorizontalDivider()
+            TranscribirEnTablet(vm)
+            HorizontalDivider()
+            EspacioYSegundoPlano(vm)
 
             HorizontalDivider()
             Titulo("IA principal (gratis)")
@@ -234,4 +241,155 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             ) { Text("Guardar") }
         }
     }
+}
+
+/* ===================== Transcribir en la tablet (whisper.cpp) ===================== */
+
+@Composable
+private fun TranscribirEnTablet(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val pr = vm.prefs
+    var activo by remember { mutableStateOf(pr.transcribirLocal) }
+    var modelo by remember { mutableStateOf(ModeloWhisper.de(pr.modeloWhisper)) }
+    var prueba by remember { mutableStateOf("") }
+    val vw = vm.versionWhisper
+    val listo = remember(vw, modelo) { WhisperLocal.listo(ctx, modelo) }
+    val compatible = remember { WhisperLocal.compatible }
+
+    Titulo("Transcribir en la tablet (sin internet)")
+    Text("La transcripción completa se hace en tu dispositivo con whisper.cpp: el audio no se sube a ningún lado y no gasta datos. " +
+        "Tarda más que en la nube, así que conviene dejar la tablet cargando. Los apuntes los sigue armando la IA cuando hay internet.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    if (!compatible) {
+        Text("Este dispositivo no es compatible (se necesita un procesador ARM de 64 bits).", color = MaterialTheme.colorScheme.error)
+        return
+    }
+
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModeloWhisper.entries.forEach { m ->
+            FilterChip(selected = modelo == m, onClick = {
+                modelo = m; pr.modeloWhisper = m.clave; prueba = ""
+            }, label = { Text("${m.titulo} · ${m.mb} MB") })
+        }
+    }
+    Text(modelo.nota, style = MaterialTheme.typography.bodySmall)
+
+    val d = vm.descargaWhisper
+    when {
+        d != null -> {
+            LinearProgressIndicator(progress = { d / 100f }, modifier = Modifier.fillMaxWidth())
+            Text("Descargando… $d %", style = MaterialTheme.typography.bodySmall)
+        }
+        !listo -> Button(onClick = { vm.descargarWhisper(modelo) }) { Text("Descargar modelo (${modelo.mb} MB)") }
+        else -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ Modelo «${modelo.titulo}» instalado.", Modifier.weight(1f))
+            TextButton(onClick = {
+                if (activo) { activo = false; pr.transcribirLocal = false }
+                vm.borrarWhisper(modelo)
+            }) { Text("Borrar") }
+        }
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Usar la tablet para transcribir")
+            Text(if (listo) "Al terminar cada clase se transcribe sola, sin internet, si la batería no está baja."
+                else "Primero descarga el modelo.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = activo && listo, enabled = listo, onCheckedChange = { activo = it; pr.transcribirLocal = it })
+    }
+
+    if (listo) OutlinedButton(onClick = { vm.probarWhisper(modelo) { prueba = it } }, enabled = !vm.probandoWhisper) {
+        Text(if (vm.probandoWhisper) "Midiendo…" else "Medir velocidad (1 min de tu última clase)")
+    }
+    if (prueba.isNotBlank()) Card(Modifier.fillMaxWidth()) {
+        Text(prueba, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+    }
+}
+
+/* ================================ Mis datos ================================ */
+
+@Composable
+private fun campo(valor: String, etiqueta: String, ejemplo: String, guardar: (String) -> Unit, cambio: (String) -> Unit) =
+    OutlinedTextField(valor, { cambio(it); guardar(it) }, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(etiqueta) }, placeholder = { Text(ejemplo) })
+
+@Composable
+private fun MisDatos(vm: AppViewModel) {
+    val pr = vm.prefs
+    var abierto by remember { mutableStateOf(pr.miNombre.isBlank()) }
+    var nombre by remember { mutableStateOf(pr.miNombre) }
+    var escuela by remember { mutableStateOf(pr.miEscuela) }
+    var carrera by remember { mutableStateOf(pr.miCarrera) }
+    var grupo by remember { mutableStateOf(pr.miGrupo) }
+    var lugar by remember { mutableStateOf(pr.miLugar) }
+    var practicas by remember { mutableStateOf(pr.practicas) }
+    var estilo by remember { mutableStateOf(pr.miEstilo) }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Titulo("Mis datos (portada y diarios)", Modifier.weight(1f))
+        TextButton(onClick = { abierto = !abierto }) { Text(if (abierto) "Ocultar" else "Editar") }
+    }
+    if (!abierto) {
+        Text(listOf(nombre, grupo).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "Sin llenar" },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Text("Salen en la portada de los PDF de tus reportes. El asesor de cada materia se pone al editar la materia.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    campo(nombre, "Mi nombre completo", "Nombre Apellido Apellido", { pr.miNombre = it }) { nombre = it }
+    campo(escuela, "Universidad y sede", "Universidad Pedagógica Nacional · Sede Huejutla, Hidalgo", { pr.miEscuela = it }) { escuela = it }
+    campo(carrera, "Licenciatura", "Licenciatura en Pedagogía", { pr.miCarrera = it }) { carrera = it }
+    campo(grupo, "Semestre y grupo", "3.er semestre — Grupo A", { pr.miGrupo = it }) { grupo = it }
+    campo(lugar, "Lugar (va con la fecha)", "Huejutla de Reyes, Hidalgo", { pr.miLugar = it }) { lugar = it }
+    OutlinedTextField(practicas, { practicas = it; pr.practicas = it }, Modifier.fillMaxWidth(), minLines = 2,
+        label = { Text("Mis prácticas (para los diarios de campo)") },
+        placeholder = { Text("Escuela, grado y grupo, comunidad, municipio y estado") })
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Escribir reportes con mis reglas de redacción")
+            Text("Frase temática, 100–150 palabras y 4–5 oraciones por párrafo, oraciones de máx. 25 palabras, comas solo con marcadores, sin «en conclusión».",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = estilo, onCheckedChange = { estilo = it; pr.miEstilo = it })
+    }
+}
+
+/* ======================= Espacio y trabajo en segundo plano ======================= */
+
+@Composable
+private fun EspacioYSegundoPlano(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val pr = vm.prefs
+    var ahorrar by remember { mutableStateOf(pr.ahorrarEspacio) }
+    val (total, comprimible) = remember(vm.version, vm.comprimiendo) { vm.espacioAudios() }
+    fun mb(b: Long) = if (b >= 1_073_741_824) "%.1f GB".format(b / 1_073_741_824.0) else "%.0f MB".format(b / 1_048_576.0)
+
+    Titulo("Espacio")
+    Text("Las grabaciones sin comprimir ocupan ${mb(total)} (≈115 MB por hora de clase). ${mb(comprimible)} ya están procesadas y se pueden comprimir unas 5 veces sin que se oigan peor.",
+        style = MaterialTheme.typography.bodySmall)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Comprimir solo al terminar los apuntes")
+            Text("Después ya no se puede volver a transcribir esa clase, pero se sigue escuchando.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = ahorrar, onCheckedChange = { ahorrar = it; pr.ahorrarEspacio = it })
+    }
+    if (comprimible > 0) OutlinedButton(onClick = { vm.comprimirAudios() }, enabled = !vm.comprimiendo) {
+        Text(if (vm.comprimiendo) "Comprimiendo…" else "Comprimir ya (liberar ~${mb(comprimible * 5 / 6)})")
+    }
+
+    val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+    val libre = remember(vm.version) { pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true }
+    Titulo("Que Android no detenga la app")
+    Text(if (libre) "✓ La app puede grabar y transcribir con la pantalla apagada."
+        else "Huawei y otras marcas cierran las apps en segundo plano para ahorrar batería: se puede cortar una grabación o una transcripción larga. " +
+            "Toca el botón, busca EduApuntes y elige «No optimizar». En Huawei, también en Ajustes → Batería → Inicio de aplicaciones → EduApuntes → Gestionar manualmente.",
+        style = MaterialTheme.typography.bodySmall)
+    if (!libre) OutlinedButton(onClick = {
+        runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+    }) { Text("Abrir ajustes de batería") }
 }

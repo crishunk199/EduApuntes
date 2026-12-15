@@ -18,12 +18,22 @@ const val BYTES_POR_SEG = SAMPLE_RATE * 2 // mono, 16 bits
 /**
  * Graba la clase completa en WAV 16 kHz mono (lo que esperan Whisper y Vosk).
  * Cada pedazo de audio también se pasa a [onPcm] para los subtítulos en vivo.
+ *
+ * Cada 5 s vacía el búfer al disco y actualiza el encabezado: si la app se cierra,
+ * se acaba la batería o Android mata el servicio, la grabación queda usable.
+ * Con [pausado] el micrófono sigue abierto pero no se guarda nada (para el receso).
  */
 class WavRecorder(
     private val file: File,
     private val onPcm: ((ByteArray, Int) -> Unit)? = null,
 ) {
     @Volatile private var running = false
+    @Volatile var pausado = false
+    /** Bytes de audio guardados (sin el encabezado): da el tiempo real grabado */
+    @Volatile var bytes = 0L; private set
+    val segundos get() = bytes / BYTES_POR_SEG
+    /** Si el micrófono falló (otra app lo ocupó, se quitó el permiso…) */
+    @Volatile var error: String? = null; private set
     private var thread: Thread? = null
 
     @SuppressLint("MissingPermission") // el permiso se pide en MainActivity antes de grabar
@@ -38,20 +48,39 @@ class WavRecorder(
         )
         running = true
         thread = Thread {
-            BufferedOutputStream(FileOutputStream(file)).use { out ->
-                out.write(ByteArray(44)) // espacio para el encabezado
-                val buf = ByteArray(bufSize)
-                rec.startRecording()
-                while (running) {
-                    val n = rec.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    out.write(buf, 0, n)
-                    onPcm?.invoke(buf, n)
+            try {
+                FileOutputStream(file).use { fos ->
+                    val canal = fos.channel
+                    val out = BufferedOutputStream(fos, 64 * 1024)
+                    out.write(Wav.encabezado(0)) // se corrige cada 5 s y al final
+                    val buf = ByteArray(bufSize)
+                    rec.startRecording()
+                    var ultimoGuardado = System.currentTimeMillis()
+                    while (running) {
+                        val n = rec.read(buf, 0, buf.size)
+                        if (n <= 0) continue
+                        if (pausado) continue
+                        out.write(buf, 0, n)
+                        bytes += n
+                        onPcm?.invoke(buf, n)
+                        val ahora = System.currentTimeMillis()
+                        if (ahora - ultimoGuardado > 5_000) {
+                            out.flush()
+                            canal.write(ByteBuffer.wrap(Wav.encabezado(bytes.toInt())), 0) // sin mover la posición
+                            ultimoGuardado = ahora
+                        }
+                    }
+                    out.flush()
+                    canal.write(ByteBuffer.wrap(Wav.encabezado(bytes.toInt())), 0)
+                    fos.fd.sync()
                 }
-                rec.stop()
+            } catch (e: Exception) {
+                // Sin esto, un error del micrófono cerraría toda la app
+                error = "El micrófono dejó de grabar: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                runCatching { rec.stop() }
                 rec.release()
             }
-            escribirEncabezado(file)
         }.also { it.start() }
     }
 
@@ -101,9 +130,21 @@ object Wav {
 }
 
 fun escribirEncabezado(file: File) {
-    val dataLen = (file.length() - 44).toInt()
+    val dataLen = (file.length() - 44).coerceAtLeast(0).toInt()
     RandomAccessFile(file, "rw").use { raf ->
         raf.seek(0)
         raf.write(Wav.encabezado(dataLen))
     }
+}
+
+/** ¿El encabezado dice menos audio del que hay? (la grabación se cortó de golpe) */
+fun encabezadoIncompleto(file: File): Boolean {
+    if (!file.exists() || file.length() < 44 + BYTES_POR_SEG) return false
+    return runCatching {
+        RandomAccessFile(file, "r").use { raf ->
+            val h = ByteArray(44); raf.readFully(h)
+            val dicho = ByteBuffer.wrap(h, 40, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+            String(h, 0, 4) != "RIFF" || dicho < file.length() - 44 - BYTES_POR_SEG
+        }
+    }.getOrDefault(false)
 }

@@ -36,15 +36,22 @@ object Progreso {
     val terminadas = MutableStateFlow(0)
 }
 
-enum class Accion { TODO, TRANSCRIBIR, ORGANIZAR, RAPIDO }
+enum class Accion { TODO, REHACER, TRANSCRIBIR, TRANSCRIBIR_SI_FALTA, ORGANIZAR, RAPIDO }
 
 /**
  * TODO: Whisper transcribe el audio completo + la IA organiza.
+ *       Si la transcripción ya se hizo en la tablet, no se vuelve a hacer.
+ * REHACER: transcribe otra vez aunque ya exista, y organiza.
  * TRANSCRIBIR: solo la transcripción buena.
+ * TRANSCRIBIR_SI_FALTA: lo mismo, pero solo si la clase aún no tiene transcripción
+ *       (lo usa la transcripción automática en la tablet al terminar la clase).
  * ORGANIZAR: reorganiza con la transcripción que ya existe.
  * RAPIDO: organiza con el texto que se reconoció en clase, sin subir el audio (gasta pocos datos).
+ *
+ * Si en Ajustes está activado «Transcribir en la tablet», la transcripción se hace con
+ * whisper.cpp sin internet; si no, con las IAs en la nube.
  */
-class Procesador(private val ctx: Context) {
+class Procesador(private val ctx: Context, private val detenido: () -> Boolean = { false }) {
 
     companion object {
         private val lock = Mutex()
@@ -54,6 +61,10 @@ class Procesador(private val ctx: Context) {
         fun encolarAutomatico(ctx: Context) = encolar(ctx, null, Accion.TODO, soloWifi = true, nombre = "auto-wifi",
             politica = ExistingWorkPolicy.KEEP)
 
+        /** Al terminar una clase: transcribir en la tablet, sin internet, si la batería no está baja */
+        fun encolarLocal(ctx: Context, claseId: String) = encolar(ctx, claseId, Accion.TRANSCRIBIR_SI_FALTA,
+            nombre = "local", politica = ExistingWorkPolicy.APPEND_OR_REPLACE)
+
         /** Botones de la app: con cualquier conexión */
         fun encolar(
             ctx: Context, claseId: String?, accion: Accion,
@@ -62,11 +73,20 @@ class Procesador(private val ctx: Context) {
         ) {
             val datos = Data.Builder().putString("accion", accion.name)
             if (claseId != null) datos.putString("id", claseId)
+            // Transcribir en la tablet no necesita internet, pero sí batería
+            val sinRed = (accion == Accion.TRANSCRIBIR || accion == Accion.TRANSCRIBIR_SI_FALTA) && WhisperLocal.activa(ctx)
             val req = OneTimeWorkRequestBuilder<ProcesarWorker>()
                 .setInputData(datos.build())
                 .setConstraints(
                     Constraints.Builder()
-                        .setRequiredNetworkType(if (soloWifi) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                        .setRequiredNetworkType(
+                            when {
+                                sinRed -> NetworkType.NOT_REQUIRED
+                                soloWifi -> NetworkType.UNMETERED
+                                else -> NetworkType.CONNECTED
+                            }
+                        )
+                        .setRequiresBatteryNotLow(sinRed)
                         .build()
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
@@ -76,13 +96,20 @@ class Procesador(private val ctx: Context) {
     }
 
     private val repo = Repo(ctx)
-    private val cascada = crearIA(Prefs(ctx))
-    private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it })
+    private val prefs = Prefs(ctx)
+    private val cascada = crearIA(prefs)
+    private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it }, prefs.practicas)
 
     suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
         when (accion) {
-            Accion.TODO -> { transcribir(c); organizar(c, c.transcripcion.readText()) }
+            Accion.TODO -> {
+                // Si ya se transcribió en la tablet, no hace falta subir el audio
+                if (!(WhisperLocal.activa(ctx) && c.transcripcion.exists())) transcribir(c)
+                organizar(c, c.transcripcion.readText())
+            }
+            Accion.REHACER -> { File(c.dir, "partes").deleteRecursively(); transcribir(c); organizar(c, c.transcripcion.readText()) }
             Accion.TRANSCRIBIR -> transcribir(c)
+            Accion.TRANSCRIBIR_SI_FALTA -> if (!c.transcripcion.exists()) transcribir(c) else Unit
             Accion.ORGANIZAR -> organizar(c, mejorTexto(c))
             Accion.RAPIDO -> organizar(c, if (c.envivo.exists()) c.envivo.readText() else "")
         }
@@ -96,7 +123,9 @@ class Procesador(private val ctx: Context) {
 
     private fun transcribir(c: Clase) {
         if (!c.audio.exists()) throw IOException("Esta clase no tiene audio.")
-        val carpeta = File(c.dir, "partes").apply { deleteRecursively(); mkdirs() }
+        if (WhisperLocal.activa(ctx)) return transcribirEnTablet(c)
+        // Cada tramo ya transcrito se guarda: si se cae el internet a la mitad, se sigue desde ahí
+        val carpeta = File(c.dir, "partes").apply { mkdirs(); listFiles()?.filter { it.extension == "m4a" }?.forEach { it.delete() } }
         val total = Audio.duracionWav(c.audio)
         if (total < 1) throw IOException("El audio está vacío.")
         val largo = 28 * 60L
@@ -106,13 +135,58 @@ class Procesador(private val ctx: Context) {
         for (k in 0 until n) {
             val desde = k * largo
             val hasta = minOf(total, desde + largo)
-            val (t, s) = cascada.transcribirTramo(c.audio, desde, hasta, sb.toString(), carpeta) { Progreso.mensaje.value = it }
+            if (detenido()) throw IOException("Se detuvo la transcripción.")
+            val guardado = File(carpeta, "tramo_%03d.json".format(k))
+            val (t, s) = leerTramo(guardado) ?: cascada.transcribirTramo(c.audio, desde, hasta, sb.toString(), carpeta) {
+                Progreso.mensaje.value = if (n > 1) "Parte ${k + 1} de $n · $it" else it
+            }.also { guardarTramo(guardado, it) }
             if (t.isNotBlank()) sb.append(if (sb.isEmpty()) "" else "\n\n").append(t)
             segs += s
         }
         carpeta.deleteRecursively()
         if (sb.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
-        c.transcripcion.writeText(sb.toString())
+        c.transcripcion.escribirSeguro(sb.toString())
+        c.marcaLocal.delete()
+        Segmentos.guardar(c, segs)
+    }
+
+    private var ultimaNotificacion = 0L
+
+    /** Muestra el avance en la notificación (cada 5 s), para verlo sin abrir la app */
+    private fun notificarAvance(msg: String) {
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaNotificacion < 5_000) return
+        ultimaNotificacion = ahora
+        runCatching {
+            ctx.getSystemService(NotificationManager::class.java).notify(2, notificacion(msg.substringBefore(" · conviene"), progreso = true))
+        }
+    }
+
+    private fun guardarTramo(f: File, r: Pair<String, List<Segmento>>) {
+        val arr = org.json.JSONArray()
+        r.second.forEach { arr.put(org.json.JSONObject().put("inicio", it.inicio).put("fin", it.fin).put("texto", it.texto)) }
+        f.escribirSeguro(org.json.JSONObject().put("texto", r.first).put("segmentos", arr).toString())
+    }
+
+    private fun leerTramo(f: File): Pair<String, List<Segmento>>? = runCatching {
+        if (!f.exists()) return null
+        val j = org.json.JSONObject(f.readText())
+        val arr = j.getJSONArray("segmentos")
+        j.getString("texto") to (0 until arr.length()).map { i ->
+            val x = arr.getJSONObject(i)
+            Segmento(x.getDouble("inicio"), x.getDouble("fin"), x.getString("texto"))
+        }
+    }.getOrNull()
+
+    /** Con whisper.cpp en la tablet: el audio no sale del dispositivo */
+    private fun transcribirEnTablet(c: Clase) {
+        val m = ModeloWhisper.de(prefs.modeloWhisper)
+        val tema = listOf(c.materia, c.titulo).filter { it.isNotBlank() }.joinToString(": ")
+        val (texto, segs) = WhisperLocal.transcribir(ctx, m, c.audio, tema,
+            avisar = { Progreso.mensaje.value = it; notificarAvance(it) }, detenido = detenido)
+        if (texto.isBlank()) throw IOException("La transcripción salió vacía. ¿Se grabó audio?")
+        c.transcripcion.escribirSeguro(texto)
+        c.marcaLocal.writeText(m.clave)
         Segmentos.guardar(c, segs)
     }
 
@@ -125,10 +199,22 @@ class Procesador(private val ctx: Context) {
         }
     }
 
+    /** Resumen de la clase anterior de la misma materia (para que los apuntes tengan continuidad) */
+    private fun resumenAnterior(c: Clase): String {
+        if (c.esDiario) return ""
+        val previa = repo.clasesDe(c.materiaId)
+            .filter { it.fecha < c.fecha && it.tieneApuntes && !it.esDiario }
+            .maxByOrNull { it.fecha } ?: return ""
+        val md = previa.apuntes.readText()
+        val resumen = md.substringAfter("## Resumen", "").substringBefore("\n## ").trim()
+        return if (resumen.isBlank()) "" else "(${previa.fechaIso}, ${previa.tituloVisible}) ${resumen.take(900)}"
+    }
+
     private fun organizar(c: Clase, texto: String) {
         if (texto.isBlank()) throw IOException("No hay texto para organizar todavía.")
-        val md = organizer.organizar(c, texto, textoMarcas(c)) { Progreso.mensaje.value = it }
-        c.apuntes.writeText(md)
+        val md = organizer.organizar(c, texto, textoMarcas(c), resumenAnterior(c)) { Progreso.mensaje.value = it }
+        c.apuntes.escribirSeguro(md)
+        if (prefs.ahorrarEspacio) Audio.comprimirClase(c)
     }
 
     suspend fun lote(ids: List<String>?, accion: Accion): Int = lock.withLock {
@@ -158,10 +244,17 @@ class Procesador(private val ctx: Context) {
         else ForegroundInfo(2, n)
     }
 
-    fun avisarListos(n: Int) {
+    fun avisarListos(n: Int, accion: Accion) {
         if (n <= 0) return
+        val soloTexto = accion == Accion.TRANSCRIBIR || accion == Accion.TRANSCRIBIR_SI_FALTA
+        val titulo = when {
+            soloTexto && n == 1 -> "Transcripción lista"
+            soloTexto -> "$n transcripciones listas"
+            n == 1 -> "Tus apuntes están listos"
+            else -> "$n clases con apuntes listos"
+        }
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.notify(3, notificacion(if (n == 1) "Tus apuntes están listos" else "$n clases con apuntes listos", progreso = false))
+        nm.notify(3, notificacion(titulo, progreso = false))
     }
 
     private fun notificacion(titulo: String, progreso: Boolean): Notification {
@@ -185,7 +278,7 @@ class Procesador(private val ctx: Context) {
 class ProcesarWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
     override suspend fun doWork(): Result {
-        val p = Procesador(applicationContext)
+        val p = Procesador(applicationContext) { isStopped }
         try {
             setForeground(p.avisoForeground())
         } catch (e: Exception) {
@@ -195,7 +288,7 @@ class ProcesarWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val ids = inputData.getString("id")?.let { listOf(it) }
         return try {
             val n = p.lote(ids, accion)
-            p.avisarListos(n)
+            p.avisarListos(n, accion)
             Result.success()
         } catch (e: ErrorClave) {
             Progreso.error.value = e.message

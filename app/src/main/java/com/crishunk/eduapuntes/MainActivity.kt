@@ -84,6 +84,15 @@ fun App(vm: AppViewModel) {
         )
     }
 
+    vm.aviso?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { vm.aviso = null },
+            confirmButton = { TextButton(onClick = { vm.aviso = null }) { Text("Entendido") } },
+            title = { Text("Aviso") },
+            text = { Text(msg) }
+        )
+    }
+
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val p = vm.pantalla
@@ -196,7 +205,9 @@ fun EstadoProceso(vm: AppViewModel, soloClase: String? = null) {
     val c = vm.clase(actual)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(if (soloClase == null) "Organizando: ${c?.materia ?: ""} · ${c?.tituloVisible ?: ""}" else "Organizando con IA…",
+            val enTablet = msg.contains("en la tablet")
+            Text(if (soloClase == null) "${if (enTablet) "Transcribiendo" else "Organizando"}: ${c?.materia ?: ""} · ${c?.tituloVisible ?: ""}"
+                else if (enTablet) "Transcribiendo sin internet…" else "Organizando con IA…",
                 fontWeight = FontWeight.Medium)
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(msg, style = MaterialTheme.typography.bodySmall)
