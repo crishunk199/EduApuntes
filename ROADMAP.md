@@ -10,15 +10,26 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 - Timeouts de 10 min y reintentos que respetan `retryDelay`.
 - Diagnóstico de conexión dentro de la app.
 
+## ✅ Hecho (dic 2026, segunda entrega)
+- Respaldo y restauración en .zip (con o sin audios) y compresión del WAV a .m4a cuando la clase ya está transcrita.
+- «Pregúntale a tus apuntes» (BM25 sobre apuntes, transcripción por minuto, notas y lecturas; la IA cita la fuente).
+- Modo examen con calificación de preguntas abiertas e historial.
+- Tarjetas con **FSRS-5** (implementación propia, parámetros por defecto) y exportación a Anki en texto separado por tabuladores.
+- Lecturas en PDF (pdfbox-android) con resumen y relación con las clases.
+- Borradores de trabajos UPN: planeación, ensayo, reporte de lectura y cuadro comparativo.
+- Recordatorios de entregas, aviso antes de clase, widget «Grabar» y notas escritas por clase.
+- Versión unificada con los Releases (versionName = 1.N) y pruebas unitarias en CI.
+
 ## Siguiente: entrega 2 (estudio)
-- [ ] Tarjetas de repaso con **FSRS-6** (open-spaced-repetition/FSRS-Kotlin) y exportación a **AnkiDroid** (`api-v1.1.0`, `addNotes()` en lote).
+- [ ] Exportación directa a **AnkiDroid** con su API (`addNotes()` en lote) en lugar del archivo de texto.
 - [ ] **Mapa conceptual** con Mermaid (`mindmap`) renderizado sin internet en un WebView con mermaid.js en assets.
 - [ ] **Conexiones entre materias** (mismo autor o concepto en varias materias).
 - [ ] **Foto del pizarrón** con OCR (ML Kit text-recognition, funciona sin servicios de Google).
 
 ## Confiabilidad
 - [ ] Grabar en trozos y recuperar la grabación si la app se cierra (patrón de My Lecto).
-- [ ] Grabar Opus/AAC en paralelo y borrar el WAV al terminar de procesar (≈10 MB/h en lugar de 115 MB/h).
+- [x] Borrar el WAV al terminar de procesar y dejar AAC/M4A (≈14 MB/h en lugar de 115 MB/h).
+- [ ] Firmar el APK con una llave fija (secreto de GitHub) para que las actualizaciones se instalen encima sin desinstalar.
 - [ ] Cadena de WorkManager por etapas que guarde cada resultado: comprimir → subir → transcribir → apuntes (patrón de VoiceRecorder).
 - [x] IAs de respaldo en cascada (v1.9): principal → Gemini → Mistral → Cloudflare → Groq → OVHcloud sin registro. Las que llegan a su límite descansan 20 min.
 - [ ] Guardar las claves cifradas con Android Keystore (patrón de LectureVault).
@@ -29,5 +40,4 @@ Basado en la revisión de proyectos similares en GitHub (dic 2026): sherpa-onnx,
 - [ ] Transcripción final 100 % en la tablet con **Parakeet TDT 0.6B v3** (int8 solo-MatMul), de noche y con la tablet cargando.
 
 ## Entrega 3
-- [ ] Lecturas en PDF por materia, con preguntas sobre ellas.
 - [ ] Respaldo de apuntes en Markdown a un repo de GitHub, o exportación a Obsidian por SAF.

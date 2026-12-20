@@ -49,6 +49,12 @@ data class Clase(
     val tipo: TipoClase = TipoClase.CLASE,
 ) {
     val audio get() = File(dir, "audio.wav")
+    /** Audio comprimido que queda cuando se borra el WAV para ahorrar espacio */
+    val audioM4a get() = File(dir, "audio.m4a")
+    /** El audio que se puede escuchar: el WAV original o, si ya se liberó espacio, el .m4a */
+    val audioReproducible get() = if (audio.exists()) audio else audioM4a
+    /** Notas escritas por el estudiante: "[mm:ss] texto" o texto libre */
+    val notas get() = File(dir, "notas.md")
     /** Lo que se fue reconociendo sin internet durante la clase */
     val envivo get() = File(dir, "envivo.txt")
     /** Transcripción buena hecha por Whisper en casa */
@@ -59,7 +65,7 @@ data class Clase(
     val apuntes get() = File(dir, "apuntes.md")
 
     val tieneApuntes get() = apuntes.exists() && apuntes.length() > 0
-    val pendiente get() = audio.exists() && !tieneApuntes
+    val pendiente get() = (audio.exists() || audioM4a.exists()) && !tieneApuntes
     val esDiario get() = tipo == TipoClase.DIARIO
 
     val fechaTexto: String get() = SimpleDateFormat("d MMM yyyy, HH:mm", ES_MX).format(Date(fecha))
@@ -127,11 +133,14 @@ object Segmentos {
 /**
  * Todo se guarda en archivos dentro de la app:
  *   materias.json · materias/<id>/guia.md
- *   clases/<fecha>/meta.json, audio.wav, envivo.txt, transcripcion.txt, segmentos.json, marcadores.json, apuntes.md
+ *   clases/<fecha>/meta.json, audio.wav (o audio.m4a), envivo.txt, transcripcion.txt, segmentos.json,
+ *                  marcadores.json, notas.md, apuntes.md
+ *   materias/<id>/tarjetas.json, examenes.json, chat.json, trabajos/, lecturas/
  */
 class Repo(ctx: Context) {
 
-    private val base = (ctx.getExternalFilesDir(null) ?: ctx.filesDir)
+    /** Carpeta raíz con todos los datos (la que se respalda) */
+    val base: File = (ctx.getExternalFilesDir(null) ?: ctx.filesDir)
     private val clasesDir = File(base, "clases").apply { mkdirs() }
     private val materiasFile = File(base, "materias.json")
 

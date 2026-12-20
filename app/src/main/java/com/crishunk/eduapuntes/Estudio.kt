@@ -152,6 +152,10 @@ fun buscar(clases: List<Clase>, consulta: String, limite: Int = 60): List<Result
             val i = sinAcentos(t).indexOf(q)
             if (i >= 0) out += Resultado(c, "En clase", fragmento(t, i), null)
         }
+        Notas.leer(c).takeIf { it.isNotBlank() }?.let { t ->
+            val i = sinAcentos(t).indexOf(q)
+            if (i >= 0) out += Resultado(c, "Mis notas", fragmento(t, i), null)
+        }
         if (out.size >= limite) break
     }
     return out

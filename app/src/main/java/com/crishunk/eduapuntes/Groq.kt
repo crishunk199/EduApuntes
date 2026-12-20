@@ -77,6 +77,31 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("autoWifi", true)
         set(v) = sp.edit().putBoolean("autoWifi", v).apply()
 
+    /** Al terminar de organizar una clase, comprimir el audio a .m4a y borrar el WAV (≈8 veces menos espacio) */
+    var liberarAudio: Boolean
+        get() = sp.getBoolean("liberarAudio", true)
+        set(v) = sp.edit().putBoolean("liberarAudio", v).apply()
+
+    /** Avisar un día antes y el mismo día de cada entrega */
+    var recordarTareas: Boolean
+        get() = sp.getBoolean("recordarTareas", true)
+        set(v) = sp.edit().putBoolean("recordarTareas", v).apply()
+
+    /** Tareas de las que ya se mandó aviso (clave|fecha del aviso) */
+    var tareasAvisadas: Set<String>
+        get() = sp.getStringSet("avisadas", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("avisadas", v).apply()
+
+    /** Avisar unos minutos antes de cada clase del horario, con botón para grabar */
+    var avisoClase: Boolean
+        get() = sp.getBoolean("avisoClase", true)
+        set(v) = sp.edit().putBoolean("avisoClase", v).apply()
+
+    /** Fecha (ms) del último respaldo hecho */
+    var ultimoRespaldo: Long
+        get() = sp.getLong("ultimoRespaldo", 0L)
+        set(v) = sp.edit().putLong("ultimoRespaldo", v).apply()
+
     /** Tareas marcadas como hechas */
     var tareasHechas: Set<String>
         get() = sp.getStringSet("hechas", emptySet())?.toSet() ?: emptySet()

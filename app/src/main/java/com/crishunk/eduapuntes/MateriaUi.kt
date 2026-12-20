@@ -32,14 +32,14 @@ fun MateriaScreen(vm: AppViewModel, id: String, abrirMenu: () -> Unit) {
     val ctx = LocalContext.current
     val m = vm.materia(id) ?: run { vm.pantalla = Pantalla.Hoy; return }
     val grabando by RecordingService.recording.collectAsState()
-    var tab by remember(id) { mutableIntStateOf(0) }
+    var tab by remember(id) { mutableIntStateOf(vm.pestanaDe[id] ?: 0) }
     var tema by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var editar by remember { mutableStateOf(false) }
     val v = vm.version
     val clases = vm.clasesDe(m.id)
     val minutos = clases.sumOf { it.duracionSeg } / 60
-    val pestanas = listOf("Clases", "Guía", "Glosario", "Autores", "Tareas")
+    val pestanas = listOf("Clases", "Preguntar", "Repaso", "Examen", "Guía", "Lecturas", "Trabajos", "Glosario", "Autores", "Tareas")
 
     Scaffold(
         topBar = {
@@ -73,14 +73,19 @@ fun MateriaScreen(vm: AppViewModel, id: String, abrirMenu: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                pestanas.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+                pestanas.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i; vm.pestanaDe[id] = i }, text = { Text(t) }) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     0 -> PestanaClases(vm, m, clases)
-                    1 -> PestanaGuia(vm, m, v)
-                    2 -> PestanaGlosario(vm, m, clases)
-                    3 -> PestanaAutores(m, clases)
+                    1 -> PestanaPreguntar(vm, m, Pantalla.Materia(m.id))
+                    2 -> PestanaRepaso(vm, m)
+                    3 -> PestanaExamen(vm, m)
+                    4 -> PestanaGuia(vm, m, v)
+                    5 -> PestanaLecturas(vm, m)
+                    6 -> PestanaTrabajos(vm, m)
+                    7 -> PestanaGlosario(vm, m, clases)
+                    8 -> PestanaAutores(m, clases)
                     else -> PestanaTareas(vm, clases)
                 }
             }

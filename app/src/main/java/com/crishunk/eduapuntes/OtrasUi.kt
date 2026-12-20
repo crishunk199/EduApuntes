@@ -2,6 +2,8 @@ package com.crishunk.eduapuntes
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -220,6 +222,9 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             HorizontalDivider()
+            TusDatos(vm)
+
+            HorizontalDivider()
             Titulo("Modelos (avanzado)")
             Text("Cámbialos solo si un servicio retira un modelo. «Diagnosticar conexión» te sugiere los de Gemini.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,5 +238,102 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Guardar") }
         }
+    }
+}
+
+/* ====================== Ajustes: respaldo, espacio y avisos ====================== */
+
+@Composable
+private fun TusDatos(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val pr = vm.prefs
+    var liberar by remember { mutableStateOf(pr.liberarAudio) }
+    var recordar by remember { mutableStateOf(pr.recordarTareas) }
+    var aviso by remember { mutableStateOf(pr.avisoClase) }
+    var conAudio by remember { mutableStateOf(false) }
+    var restaurar by remember { mutableStateOf<android.net.Uri?>(null) }
+    val uso by produceState<Long?>(null, vm.version, vm.mantenimiento) { value = withContext(Dispatchers.IO) { vm.usoEspacio() } }
+    val exportar = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportarRespaldo(uri, conAudio)
+    }
+    val importar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restaurar = uri }
+    fun guardar() = vm.guardarOpciones(liberar, recordar, aviso)
+    val ocupado = vm.mantenimiento != null
+
+    Titulo("Tus datos")
+    Text("Tus clases ocupan " + (uso?.let { Espacio.legible(it) } ?: "…") + " en la tablet.",
+        style = MaterialTheme.typography.bodySmall)
+    if (pr.ultimoRespaldo > 0) Text("Último respaldo: " + java.text.SimpleDateFormat("d MMM yyyy, HH:mm", ES_MX).format(java.util.Date(pr.ultimoRespaldo)),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else Text("⚠ Nunca has hecho un respaldo. Si desinstalas la app o se daña la tablet, se pierde todo.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Incluir los audios en el respaldo")
+            Text("El respaldo pesa mucho más. Sin audios se guardan apuntes, transcripciones, tarjetas, exámenes y lecturas.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = conAudio, onCheckedChange = { conAudio = it })
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            val fecha = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            exportar.launch("EduApuntes-respaldo-$fecha.zip")
+        }, enabled = !ocupado) { Text("Hacer respaldo") }
+        OutlinedButton(onClick = { importar.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+            enabled = !ocupado) { Text("Restaurar respaldo") }
+    }
+    Text("Guárdalo en Drive o en Descargas y cópialo a tu computadora de vez en cuando.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Comprimir el audio al terminar")
+            Text("Cuando una clase ya está transcrita, el audio se guarda en .m4a (8 veces menos espacio) y se borra el WAV. Se puede seguir escuchando.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = liberar, onCheckedChange = { liberar = it; guardar() })
+    }
+    OutlinedButton(onClick = { vm.liberarEspacio() }, enabled = !ocupado) { Text("Comprimir ahora los audios ya transcritos") }
+    vm.mantenimiento?.let {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(it, style = MaterialTheme.typography.bodySmall)
+    }
+
+    HorizontalDivider()
+    Titulo("Avisos")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Recordar entregas")
+            Text("Un aviso el día anterior y otro el mismo día de cada tarea con fecha.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = recordar, onCheckedChange = { recordar = it; guardar() })
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Avisar antes de cada clase")
+            Text("5 minutos antes de cada clase de tu horario, con un botón para empezar a grabar.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = aviso, onCheckedChange = { aviso = it; guardar() })
+    }
+    Text("Tip: mantén presionada la pantalla de inicio → Widgets → EduApuntes para tener el botón «Grabar» a la mano.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    val version = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    Text("EduApuntes v$version", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    restaurar?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { restaurar = null },
+            title = { Text("¿Restaurar este respaldo?") },
+            text = { Text("Las clases y materias del respaldo se copian a la app. Si alguna ya existe, se reemplaza con la del respaldo; lo demás se conserva.") },
+            confirmButton = { TextButton(onClick = { restaurar = null; vm.importarRespaldo(uri) }) { Text("Restaurar") } },
+            dismissButton = { TextButton(onClick = { restaurar = null }) { Text("Cancelar") } }
+        )
     }
 }

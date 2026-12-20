@@ -79,13 +79,23 @@ class Procesador(private val ctx: Context) {
     private val cascada = crearIA(Prefs(ctx))
     private val organizer = Organizer(IAConRespaldo(cascada) { Progreso.mensaje.value = it })
 
+    private val prefs = Prefs(ctx)
+
     suspend fun ejecutar(c: Clase, accion: Accion) = withContext(Dispatchers.IO) {
         when (accion) {
-            Accion.TODO -> { transcribir(c); organizar(c, c.transcripcion.readText()) }
+            Accion.TODO ->
+                // Si el WAV ya se comprimió para ahorrar espacio, se reorganiza con la transcripción que hay
+                if (!c.audio.exists() && c.transcripcion.exists()) organizar(c, c.transcripcion.readText())
+                else { transcribir(c); organizar(c, c.transcripcion.readText()) }
             Accion.TRANSCRIBIR -> transcribir(c)
             Accion.ORGANIZAR -> organizar(c, mejorTexto(c))
             Accion.RAPIDO -> organizar(c, if (c.envivo.exists()) c.envivo.readText() else "")
         }
+        if (prefs.liberarAudio && c.transcripcion.exists()) {
+            Progreso.mensaje.value = "Comprimiendo el audio para ahorrar espacio…"
+            runCatching { Espacio.liberar(c) }
+        }
+        Unit
     }
 
     private fun mejorTexto(c: Clase) = when {
@@ -119,10 +129,13 @@ class Procesador(private val ctx: Context) {
     /** Texto de los marcadores para la IA: lo que se dijo alrededor de cada uno */
     private fun textoMarcas(c: Clase): String {
         val segs = Segmentos.leer(c)
-        return Marcas.leer(c).joinToString("\n") { m ->
+        val marcas = Marcas.leer(c).joinToString("\n") { m ->
             val dicho = if (segs.isNotEmpty()) Segmentos.alrededor(segs, m.seg) else m.contexto
             "- ${m.tipo.name} (min ${m.seg / 60}): \"${dicho.take(600)}\""
         }
+        val notas = Notas.leer(c)
+        return if (notas.isBlank()) marcas
+        else marcas + (if (marcas.isBlank()) "" else "\n") + "- NOTAS ESCRITAS POR EL ESTUDIANTE:\n" + notas.take(3000)
     }
 
     private fun organizar(c: Clase, texto: String) {
