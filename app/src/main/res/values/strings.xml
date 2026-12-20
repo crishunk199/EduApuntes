@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">EduApuntes</string>
+    <string name="widget_descripcion">Muestra la clase que te toca y la graba con un toque</string>
 </resources>

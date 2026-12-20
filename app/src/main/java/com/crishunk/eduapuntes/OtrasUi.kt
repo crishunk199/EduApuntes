@@ -2,6 +2,8 @@ package com.crishunk.eduapuntes
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -138,6 +140,7 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                 TextButton(onClick = { abrir("https://aistudio.google.com/apikey") }) { Text("Abrir") }
             }
+            ConGoogle(vm)
 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,6 +223,9 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
             }
 
             HorizontalDivider()
+            TusDatos(vm)
+
+            HorizontalDivider()
             Titulo("Modelos (avanzado)")
             Text("Cámbialos solo si un servicio retira un modelo. «Diagnosticar conexión» te sugiere los de Gemini.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,6 +238,161 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                 onClick = { aplicarRespaldo(); vm.guardarAjustes(proveedor, gKey, gModelo, clave, mTexto, mVoz, auto) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Guardar") }
+        }
+    }
+}
+
+/* ====================== Ajustes: respaldo, espacio y avisos ====================== */
+
+@Composable
+private fun TusDatos(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val pr = vm.prefs
+    var liberar by remember { mutableStateOf(pr.liberarAudio) }
+    var recordar by remember { mutableStateOf(pr.recordarTareas) }
+    var aviso by remember { mutableStateOf(pr.avisoClase) }
+    var conAudio by remember { mutableStateOf(false) }
+    var restaurar by remember { mutableStateOf<android.net.Uri?>(null) }
+    val uso by produceState<Long?>(null, vm.version, vm.mantenimiento) { value = withContext(Dispatchers.IO) { vm.usoEspacio() } }
+    val exportar = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.exportarRespaldo(uri, conAudio)
+    }
+    val importar = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> restaurar = uri }
+    fun guardar() = vm.guardarOpciones(liberar, recordar, aviso)
+    val ocupado = vm.mantenimiento != null
+
+    Titulo("Tus datos")
+    Text("Tus clases ocupan " + (uso?.let { Espacio.legible(it) } ?: "…") + " en la tablet.",
+        style = MaterialTheme.typography.bodySmall)
+    if (pr.ultimoRespaldo > 0) Text("Último respaldo: " + java.text.SimpleDateFormat("d MMM yyyy, HH:mm", ES_MX).format(java.util.Date(pr.ultimoRespaldo)),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else Text("⚠ Nunca has hecho un respaldo. Si desinstalas la app o se daña la tablet, se pierde todo.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Incluir los audios en el respaldo")
+            Text("El respaldo pesa mucho más. Sin audios se guardan apuntes, transcripciones, tarjetas, exámenes y lecturas.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = conAudio, onCheckedChange = { conAudio = it })
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = {
+            val fecha = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            exportar.launch("EduApuntes-respaldo-$fecha.zip")
+        }, enabled = !ocupado) { Text("Hacer respaldo") }
+        OutlinedButton(onClick = { importar.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) },
+            enabled = !ocupado) { Text("Restaurar respaldo") }
+    }
+    Text("Guárdalo en Drive o en Descargas y cópialo a tu computadora de vez en cuando.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Comprimir el audio al terminar")
+            Text("Cuando una clase ya está transcrita, el audio se guarda en .m4a (8 veces menos espacio) y se borra el WAV. Se puede seguir escuchando.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = liberar, onCheckedChange = { liberar = it; guardar() })
+    }
+    OutlinedButton(onClick = { vm.liberarEspacio() }, enabled = !ocupado) { Text("Comprimir ahora los audios ya transcritos") }
+    vm.mantenimiento?.let {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        Text(it, style = MaterialTheme.typography.bodySmall)
+    }
+
+    HorizontalDivider()
+    Titulo("Avisos")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Recordar entregas")
+            Text("Un aviso el día anterior y otro el mismo día de cada tarea con fecha.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = recordar, onCheckedChange = { recordar = it; guardar() })
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Avisar antes de cada clase")
+            Text("5 minutos antes de cada clase de tu horario, con un botón para empezar a grabar.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = aviso, onCheckedChange = { aviso = it; guardar() })
+    }
+    Text("Tip: mantén presionada la pantalla de inicio → Widgets → EduApuntes para tener el botón «Grabar» a la mano.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    val version = remember {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    Text("EduApuntes v$version", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    restaurar?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { restaurar = null },
+            title = { Text("¿Restaurar este respaldo?") },
+            text = { Text("Las clases y materias del respaldo se copian a la app. Si alguna ya existe, se reemplaza con la del respaldo; lo demás se conserva.") },
+            confirmButton = { TextButton(onClick = { restaurar = null; vm.importarRespaldo(uri) }) { Text("Restaurar") } },
+            dismissButton = { TextButton(onClick = { restaurar = null }) { Text("Cancelar") } }
+        )
+    }
+}
+
+/* ================= Ajustes: Gemini con tu cuenta de Google (OAuth) ================= */
+
+@Composable
+private fun ConGoogle(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    fun abrir(url: String) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.cargarClienteGoogle(uri) }
+    var pasos by remember { mutableStateOf(false) }
+    val cliente = vm.googleCliente
+    val correo = vm.googleCorreo
+    val estado = vm.googleEstado
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("O inicia sesión con tu cuenta de Google", fontWeight = FontWeight.Bold)
+            when {
+                cliente != null && correo.isNotBlank() -> {
+                    Text("✓ Gemini usa tu cuenta: $correo")
+                    Text("No necesitas clave. Si un día deja de funcionar, toca «Entrar con Google» otra vez.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { vm.entrarConGoogle(::abrir) }, enabled = estado == null) { Text("Volver a entrar") }
+                        TextButton(onClick = { vm.salirDeGoogle() }) { Text("Cerrar sesión") }
+                    }
+                }
+                cliente != null -> {
+                    Text("Proyecto: ${cliente.proyecto.ifBlank { "(sin nombre)" }}", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { vm.entrarConGoogle(::abrir) }, enabled = estado == null, modifier = Modifier.fillMaxWidth()) {
+                        Text("Entrar con Google")
+                    }
+                    TextButton(onClick = { vm.quitarClienteGoogle() }) { Text("Usar otro archivo de cliente") }
+                }
+                else -> {
+                    Text("Se hace una sola vez en tu computadora (unos 10 min). Después solo tocas «Entrar con Google».",
+                        style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { pasos = !pasos }) { Text(if (pasos) "Ocultar pasos" else "Ver los pasos") }
+                    if (pasos) Text(
+                        """1. Abre console.cloud.google.com con tu cuenta y crea un proyecto (por ejemplo «EduApuntes»).
+2. Busca «Generative Language API» y toca «Habilitar».
+3. Ve a «Google Auth platform» → «Comenzar»: nombre de la app EduApuntes, tu correo, público «Externo».
+4. En «Público» → «Usuarios de prueba» agrega tu correo de Gmail. Si tocas «Publicar app», la sesión ya no se vence cada 7 días.
+5. En «Clientes» → «Crear cliente» → tipo «App de escritorio» → Crear → «Descargar JSON».
+6. Pasa ese archivo a la tablet (Drive o cable) y elígelo aquí abajo.""",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { abrir("https://console.cloud.google.com/projectcreate") }) { Text("Abrir Google Cloud") }
+                        Button(onClick = { elegir.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Elegir archivo JSON") }
+                    }
+                }
+            }
+            if (estado != null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(estado, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }

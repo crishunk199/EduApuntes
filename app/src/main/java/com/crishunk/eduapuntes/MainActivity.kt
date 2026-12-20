@@ -54,6 +54,25 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize()) { App(vm) }
             }
         }
+        if (savedInstanceState == null) leerIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        leerIntent(intent)
+    }
+
+    /** El widget y el aviso de clase abren la app con la materia que hay que grabar */
+    private fun leerIntent(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_GRABAR) ?: return
+        intent.removeExtra(EXTRA_GRABAR)
+        if (RecordingService.recording.value) {
+            RecordingService.currentId.value?.let { vm.pantalla = Pantalla.Grabar(it) }
+        } else if (id.isNotBlank() && vm.materia(id) != null) {
+            vm.pantalla = Pantalla.Hoy
+            vm.grabarDe = id
+        } else vm.pantalla = Pantalla.Hoy
     }
 
     override fun onResume() {
@@ -75,6 +94,24 @@ fun App(vm: AppViewModel) {
     val pedir = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     LaunchedEffect(Unit) { pedir.launch(permisos) }
 
+    vm.aviso?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { vm.aviso = null },
+            confirmButton = { TextButton(onClick = { vm.aviso = null }) { Text("Entendido") } },
+            title = { Text("Listo") },
+            text = { Text(msg) }
+        )
+    }
+
+    // Desde el widget o el aviso de clase: preguntar el tema y empezar a grabar
+    vm.grabarDe?.let { id ->
+        val m = vm.materia(id)
+        if (m == null) vm.grabarDe = null
+        else DialogoTema(m, diario = false, onCancel = { vm.grabarDe = null }) { tema, tipo ->
+            vm.grabarDe = null; vm.empezarClase(m, tema, tipo)
+        }
+    }
+
     vm.error?.let { msg ->
         AlertDialog(
             onDismissRequest = { vm.error = null },
@@ -88,7 +125,7 @@ fun App(vm: AppViewModel) {
     val scope = rememberCoroutineScope()
     val p = vm.pantalla
     val principal = p is Pantalla.Hoy || p is Pantalla.Materias || p is Pantalla.Archivadas ||
-            p is Pantalla.Ajustes || p is Pantalla.Materia || p is Pantalla.Buscar || p is Pantalla.MiHorario
+            p is Pantalla.Ajustes || p is Pantalla.Materia || p is Pantalla.Buscar || p is Pantalla.MiHorario || p is Pantalla.Preguntar
     val abrirMenu: () -> Unit = { scope.launch { drawer.open() } }
     val ir: (Pantalla) -> Unit = { destino -> vm.pantalla = destino; scope.launch { drawer.close() } }
 
@@ -105,6 +142,7 @@ fun App(vm: AppViewModel) {
             Pantalla.Ajustes -> AjustesScreen(vm, abrirMenu)
             Pantalla.Buscar -> BuscarScreen(vm, abrirMenu)
             Pantalla.MiHorario -> HorarioScreen(vm, abrirMenu)
+            Pantalla.Preguntar -> PreguntarScreen(vm, abrirMenu)
             is Pantalla.Materia -> MateriaScreen(vm, p.id, abrirMenu)
             is Pantalla.Grabar -> GrabarScreen(vm, p.id)
             is Pantalla.Detalle -> DetalleScreen(vm, p.id, p.volverA, p.seek)
@@ -124,6 +162,10 @@ fun MenuLateral(vm: AppViewModel, ir: (Pantalla) -> Unit) {
         NavigationDrawerItem(
             label = { Text("Buscar en mis clases") }, selected = p is Pantalla.Buscar, onClick = { ir(Pantalla.Buscar) },
             icon = { Icon(Icons.Filled.Search, null) }
+        )
+        NavigationDrawerItem(
+            label = { Text("Pregúntale a tus apuntes") }, selected = p is Pantalla.Preguntar, onClick = { ir(Pantalla.Preguntar) },
+            icon = { Text("💬") }
         )
         NavigationDrawerItem(
             label = { Text("Mi horario") }, selected = p is Pantalla.MiHorario, onClick = { ir(Pantalla.MiHorario) },
@@ -294,6 +336,14 @@ fun compartir(ctx: Context, asunto: String, texto: String) {
         .putExtra(Intent.EXTRA_SUBJECT, asunto)
         .putExtra(Intent.EXTRA_TEXT, texto)
     ctx.startActivity(Intent.createChooser(i, "Compartir"))
+}
+
+fun compartirArchivo(ctx: Context, file: java.io.File, tipo: String) {
+    val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".archivos", file)
+    val i = Intent(Intent.ACTION_SEND).setType(tipo)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    ctx.startActivity(Intent.createChooser(i, "Guardar o compartir"))
 }
 
 fun duracion(s: Long): String {

@@ -49,6 +49,26 @@ class Prefs(ctx: Context) {
         get() = sp.getString("geminiModeloVoz", MODELO_GEMINI_VOZ) ?: MODELO_GEMINI_VOZ
         set(v) = sp.edit().putString("geminiModeloVoz", v.trim().ifBlank { MODELO_GEMINI_VOZ }).apply()
 
+    /* --- Gemini con tu cuenta de Google (OAuth) --- */
+    var clienteGoogle: ClienteOAuth?
+        get() {
+            val id = sp.getString("gClienteId", "") ?: ""
+            if (id.isBlank()) return null
+            return ClienteOAuth(id, sp.getString("gSecreto", "") ?: "", sp.getString("gProyecto", "") ?: "")
+        }
+        set(v) = sp.edit().putString("gClienteId", v?.clientId ?: "").putString("gSecreto", v?.secreto ?: "")
+            .putString("gProyecto", v?.proyecto ?: "").apply()
+    var googleRefresh: String
+        get() = sp.getString("gRefresh", "") ?: ""
+        set(v) = sp.edit().putString("gRefresh", v).apply()
+    var googleCorreo: String
+        get() = sp.getString("gCorreo", "") ?: ""
+        set(v) = sp.edit().putString("gCorreo", v).apply()
+    /** ¿Gemini usa tu cuenta de Google en lugar de la clave? */
+    val googleConectado: Boolean get() = googleRefresh.isNotBlank() && clienteGoogle != null
+    /** Gemini se puede usar con clave o con la cuenta de Google */
+    val geminiListo: Boolean get() = geminiKey.isNotBlank() || googleConectado
+
     /* --- IAs de respaldo --- */
     var mistralKey: String
         get() = sp.getString("mistralKey", "") ?: ""
@@ -69,13 +89,38 @@ class Prefs(ctx: Context) {
         set(v) = sp.edit().putBoolean("respaldo", v).apply()
 
     /** ¿Hay al menos una IA que se pueda usar? (OVH no pide clave) */
-    val listo: Boolean get() = geminiKey.isNotBlank() || apiKey.isNotBlank() || mistralKey.isNotBlank() ||
+    val listo: Boolean get() = geminiListo || apiKey.isNotBlank() || mistralKey.isNotBlank() ||
             (cfCuenta.isNotBlank() && cfToken.isNotBlank()) || usarOvh
 
     /** Procesar solas las clases nuevas en cuanto haya Wi-Fi (al llegar a casa) */
     var autoWifi: Boolean
         get() = sp.getBoolean("autoWifi", true)
         set(v) = sp.edit().putBoolean("autoWifi", v).apply()
+
+    /** Al terminar de organizar una clase, comprimir el audio a .m4a y borrar el WAV (≈8 veces menos espacio) */
+    var liberarAudio: Boolean
+        get() = sp.getBoolean("liberarAudio", true)
+        set(v) = sp.edit().putBoolean("liberarAudio", v).apply()
+
+    /** Avisar un día antes y el mismo día de cada entrega */
+    var recordarTareas: Boolean
+        get() = sp.getBoolean("recordarTareas", true)
+        set(v) = sp.edit().putBoolean("recordarTareas", v).apply()
+
+    /** Tareas de las que ya se mandó aviso (clave|fecha del aviso) */
+    var tareasAvisadas: Set<String>
+        get() = sp.getStringSet("avisadas", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("avisadas", v).apply()
+
+    /** Avisar unos minutos antes de cada clase del horario, con botón para grabar */
+    var avisoClase: Boolean
+        get() = sp.getBoolean("avisoClase", true)
+        set(v) = sp.edit().putBoolean("avisoClase", v).apply()
+
+    /** Fecha (ms) del último respaldo hecho */
+    var ultimoRespaldo: Long
+        get() = sp.getLong("ultimoRespaldo", 0L)
+        set(v) = sp.edit().putLong("ultimoRespaldo", v).apply()
 
     /** Tareas marcadas como hechas */
     var tareasHechas: Set<String>

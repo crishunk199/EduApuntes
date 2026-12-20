@@ -63,7 +63,7 @@ class Gemini(private val prefs: Prefs) : IA {
         val mime = if (f.extension == "m4a") "audio/m4a" else "audio/wav"
         val inicio = Request.Builder()
             .url("$raiz/upload/v1beta/files")
-            .header("x-goog-api-key", clave())
+            .auth()
             .header("X-Goog-Upload-Protocol", "resumable")
             .header("X-Goog-Upload-Command", "start")
             .header("X-Goog-Upload-Header-Content-Length", f.length().toString())
@@ -90,7 +90,7 @@ class Gemini(private val prefs: Prefs) : IA {
         var vueltas = 0
         while (j.optString("state") == "PROCESSING" && vueltas < 60) {
             Thread.sleep(2000)
-            val req = Request.Builder().url("$raiz/v1beta/${j.getString("name")}").header("x-goog-api-key", clave()).build()
+            val req = Request.Builder().url("$raiz/v1beta/${j.getString("name")}").auth().build()
             j = http.newCall(req).execute().use { r -> JSONObject(r.body?.string().orEmpty()) }
             vueltas++
         }
@@ -99,7 +99,7 @@ class Gemini(private val prefs: Prefs) : IA {
     }
 
     private fun borrar(nombre: String) {
-        val req = Request.Builder().url("$raiz/v1beta/$nombre").header("x-goog-api-key", clave()).delete().build()
+        val req = Request.Builder().url("$raiz/v1beta/$nombre").auth().delete().build()
         rapido.newCall(req).execute().close()
     }
 
@@ -234,7 +234,7 @@ ${if (contexto.isNotBlank()) "Lo último que se dijo antes de este fragmento fue
 
     /** Busca un modelo Flash-Lite (o Flash) que tu clave sí pueda usar */
     private fun modeloLigeroDisponible(): String? {
-        val req = Request.Builder().url("$raiz/v1beta/models?pageSize=200").header("x-goog-api-key", clave()).build()
+        val req = Request.Builder().url("$raiz/v1beta/models?pageSize=200").auth().build()
         val txt = rapido.newCall(req).execute().use { it.body?.string().orEmpty() }
         val arr = JSONObject(txt).optJSONArray("models") ?: return null
         val nombres = (0 until arr.length()).map { arr.getJSONObject(it) }
@@ -259,15 +259,13 @@ ${if (contexto.isNotBlank()) "Lo último que se dijo antes de este fragmento fue
 
     /* =============================== Peticiones =============================== */
 
-    private fun clave(): String {
-        if (prefs.geminiKey.isBlank()) throw ErrorClave("Falta tu clave de Gemini. Ponla en Ajustes.")
-        return prefs.geminiKey
-    }
+    /** Tu cuenta de Google si iniciaste sesión; si no, la clave de AI Studio */
+    private fun Request.Builder.auth(): Request.Builder = CuentaGoogle.autenticar(this, prefs)
 
     /** POST con reintentos: si Gemini pide esperar (429) o está saturado (5xx), espera y reintenta */
     private fun enviar(url: String, cuerpo: String, reintentos: Int = paciencia, cliente: OkHttpClient = http): String {
         val req = Request.Builder().url(url)
-            .header("x-goog-api-key", clave())
+            .auth()
             .post(cuerpo.toRequestBody("application/json".toMediaType()))
             .build()
         var intento = 0
@@ -288,7 +286,9 @@ ${if (contexto.isNotBlank()) "Lo último que se dijo antes de este fragmento fue
     private fun revisarError(codigo: Int, txt: String, accion: String): Nothing {
         throw when {
             codigo == 400 && txt.contains("API_KEY_INVALID") -> ErrorClave("La clave de Gemini no es válida. Revísala en Ajustes.")
-            codigo == 401 || codigo == 403 -> ErrorClave("Gemini rechazó la clave ($codigo): ${mensaje(txt)}")
+            codigo == 401 || codigo == 403 -> ErrorClave(
+                (if (prefs.googleConectado) "Gemini rechazó tu cuenta de Google ($codigo). Revisa que la «Generative Language API» esté habilitada en tu proyecto: "
+                else "Gemini rechazó la clave ($codigo): ") + mensaje(txt))
             codigo == 404 -> ModeloNoExiste("El modelo no existe o no está disponible: ${mensaje(txt)}")
             codigo == 429 -> IOException("Gemini dice que esperes (límite gratuito alcanzado): ${mensaje(txt).take(160)}")
             else -> IOException("Gemini no pudo $accion ($codigo): ${mensaje(txt)}")

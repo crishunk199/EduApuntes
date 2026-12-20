@@ -45,6 +45,7 @@ fun GrabarScreen(vm: AppViewModel, id: String) {
     val c = vm.clase(id)
     val m = c?.let { vm.materia(it.materiaId) }
     BackHandler { vm.pantalla = Pantalla.Hoy } // la grabación sigue en segundo plano
+    var notaRapida by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -94,12 +95,47 @@ fun GrabarScreen(vm: AppViewModel, id: String) {
                 ) { Text("${t.emoji} ${t.nombre}", maxLines = 1) }
             }
         }
+        OutlinedButton(onClick = { notaRapida = true }, enabled = grabando, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Text("📝 Escribir una nota")
+        }
         Button(
             onClick = { vm.terminarClase(id) },
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD64545)),
             modifier = Modifier.fillMaxWidth().height(56.dp)
         ) { Text(if (c?.esDiario == true) "Terminar diario" else "Terminar clase", fontSize = 18.sp) }
     }
+    if (notaRapida) DialogoNota(onCancel = { notaRapida = false }) { t ->
+        notaRapida = false
+        if (c != null) Notas.agregar(c, seg, t)
+    }
+}
+
+/** Notas escritas de la clase. La IA las toma en cuenta al organizar (toca «Reorganizar» después de cambiarlas). */
+@Composable
+fun EditorNotas(inicial: String, enabled: Boolean, guardar: (String) -> Unit) {
+    var texto by remember(inicial) { mutableStateOf(inicial) }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Escribe lo que quieras recordar de esta clase. La IA lo usa al organizar los apuntes; si los cambias, toca «Reorganizar».",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(texto, { texto = it }, Modifier.fillMaxWidth().weight(1f), enabled = enabled,
+            placeholder = { Text("Mis notas…") })
+        Button(onClick = { guardar(texto) }, enabled = enabled && texto != inicial, modifier = Modifier.fillMaxWidth()) { Text("Guardar notas") }
+    }
+}
+
+@Composable
+private fun DialogoNota(onCancel: () -> Unit, onOk: (String) -> Unit) {
+    var texto by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Nota rápida") },
+        text = {
+            OutlinedTextField(texto, { texto = it }, Modifier.fillMaxWidth(), minLines = 3,
+                placeholder = { Text("Se guarda con el minuto de la grabación") })
+        },
+        confirmButton = { TextButton(onClick = { onOk(texto) }, enabled = texto.isNotBlank()) { Text("Guardar") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } }
+    )
 }
 
 /* ============================== Reproductor ============================== */
@@ -172,11 +208,12 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
     val apuntes = remember(v, id) { c.apuntes.takeIf { it.exists() }?.readText() }
     val marcas = remember(v, id) { Marcas.leer(c) }
     val tareas = remember(v, id) { tareasDe(c) }
+    val notas = remember(v, id) { Notas.leer(c) }
     var tab by remember(id) { mutableIntStateOf(0) }
     var borrar by remember { mutableStateOf(false) }
     var editando by remember { mutableStateOf(false) }
     val ocupado = procesandoId == id || cerrando
-    val rep = rememberReproductor(c.audio, activo = !cerrando)
+    val rep = rememberReproductor(c.audioReproducible, activo = !cerrando)
     LaunchedEffect(rep, seek) { if (rep != null && seek != null) rep.ir((seek - 2).coerceAtLeast(0)) }
 
     Scaffold(topBar = {
@@ -221,6 +258,7 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(if (c.esDiario) "Diario" else "Apuntes") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Transcripción") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("En clase") })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Mis notas") })
             }
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -246,9 +284,11 @@ fun DetalleScreen(vm: AppViewModel, id: String, volverA: Pantalla, seek: Long?) 
                         SelectionContainer { Text(transcripcion, Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) }
                     } else Vacio("La transcripción completa la hace la IA en casa.")
 
-                    else -> if (envivo != null) SelectionContainer {
+                    2 -> if (envivo != null) SelectionContainer {
                         Text(envivo, Modifier.verticalScroll(rememberScrollState()).padding(16.dp))
                     } else Vacio("No se guardó texto en vivo (falta el modelo de voz).")
+
+                    else -> EditorNotas(notas, enabled = !ocupado) { vm.guardarNotas(c, it) }
                 }
             }
         }

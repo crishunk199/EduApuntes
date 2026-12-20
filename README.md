@@ -29,6 +29,18 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 - **PDF tamaño carta** de una clase, de la guía, del glosario o de todos los apuntes de una materia.
 - **Reproductor** del audio de cada clase.
 
+## Nuevas funciones
+- **Pregúntale a tus apuntes:** pestaña *Preguntar* en cada materia y en ☰ para todas. Escribes una pregunta y la IA contesta solo con tus apuntes, transcripciones, notas y lecturas, citando la clase; tocas la fuente y te lleva al minuto exacto del audio.
+- **Repaso con tarjetas (FSRS):** los conceptos del glosario se vuelven tarjetas solas y puedes crear más con IA. La app te las pregunta justo antes de que se te olviden (Otra vez / Difícil / Bien / Fácil). Se pueden exportar a Anki.
+- **Modo examen:** examen de práctica de 5 a 20 preguntas (opción múltiple y abiertas). La IA califica las abiertas, te dice qué te faltó y guarda tu historial. Hay un *Examen de lo que fallé*.
+- **Lecturas en PDF:** subes la antología o el artículo, la app saca el texto sin internet y la IA lo resume y lo relaciona con tus clases. Las lecturas también entran en *Preguntar*.
+- **Trabajos:** borradores de planeación didáctica, ensayo, reporte de lectura o cuadro comparativo a partir de tus clases y autores. Son un punto de partida: revísalos y escríbelos con tu voz.
+- **Mis notas:** en cada clase hay una pestaña para escribir, y mientras grabas un botón 📝 guarda una nota con el minuto. La IA las toma en cuenta al organizar.
+- **Respaldo:** ☰ → Ajustes → *Tus datos* → *Hacer respaldo* guarda un .zip (con o sin audios) en Drive o Descargas, y *Restaurar respaldo* lo regresa. **Hazlo seguido:** si desinstalas la app, Android borra sus archivos.
+- **Ahorro de espacio:** cuando una clase ya está transcrita, el WAV (≈115 MB/h) se comprime a .m4a (≈14 MB/h) y se sigue pudiendo escuchar. Hay un botón para comprimir las clases viejas.
+- **Avisos:** recordatorio de entregas un día antes y el mismo día, y aviso 5 minutos antes de cada clase del horario con botón *Grabar*.
+- **Widget:** en la pantalla de inicio muestra la clase que toca y la graba con un toque.
+
 ## Descargar
 
 **[⬇ Descargar EduApuntes.apk](https://github.com/crishunk199/EduApuntes/releases/latest/download/EduApuntes.apk)**. Es la versión más nueva y se publica sola con cada cambio.
@@ -37,7 +49,8 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 1. Abre el link de arriba en la tablet e instala el APK. Si pregunta, permite instalar apps de origen desconocido.
 3. En la app, ☰ → **Ajustes**:
    - **Descargar modelo de voz** (39 MB, una sola vez, con internet).
-   - Elige **Google Gemini** (recomendado: solo necesitas tu cuenta de Google). Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.
+   - **Opción A, entrar con tu cuenta de Google:** en Ajustes → *O inicia sesión con tu cuenta de Google* → *Ver los pasos*. Una sola vez creas un proyecto gratis en Google Cloud con un cliente «App de escritorio», pasas su JSON a la tablet y tocas **Entrar con Google**. No hace falta clave.
+   - **Opción B, clave:** elige **Google Gemini**. Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.
 4. En Huawei: Ajustes → Batería → Inicio de aplicaciones → EduApuntes en *manual* con todo activado.
 
 ## Notas

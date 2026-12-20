@@ -54,7 +54,7 @@ object Diagnostico {
             val inicio = System.currentTimeMillis()
             linea(try {
                 val b = Request.Builder().url(url)
-                if (nombre == "Gemini" && prefs.geminiKey.isNotBlank()) b.header("x-goog-api-key", prefs.geminiKey)
+                if (nombre == "Gemini" && prefs.geminiListo) runCatching { CuentaGoogle.autenticar(b, prefs) }
                 http.newCall(b.build()).execute().use { r ->
                     val ms = System.currentTimeMillis() - inicio
                     val extra = if (nombre == "Gemini") when (r.code) {
@@ -70,16 +70,16 @@ object Diagnostico {
             })
         }
 
-        if (prefs.geminiKey.isBlank()) {
-            linea("• 4. No hay clave de Gemini guardada (pégala y toca Guardar).")
+        if (prefs.googleConectado) linea("• Gemini usa tu cuenta de Google: ${prefs.googleCorreo}")
+        if (!prefs.geminiListo) {
+            linea("• 4. No hay clave de Gemini guardada ni sesión de Google (ve a Ajustes).")
             return out.toString()
         }
 
         // 4. Modelos Flash que tu clave puede usar
         val lento = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).callTimeout(130, TimeUnit.SECONDS).build()
         val modelos = try {
-            val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200")
-                .header("x-goog-api-key", prefs.geminiKey).build()
+            val req = CuentaGoogle.autenticar(Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"), prefs).build()
             val txt = http.newCall(req).execute().use { it.body?.string().orEmpty() }
             val arr = org.json.JSONObject(txt).optJSONArray("models") ?: org.json.JSONArray()
             (0 until arr.length()).map { arr.getJSONObject(it) }
@@ -94,9 +94,8 @@ object Diagnostico {
             val inicio = System.currentTimeMillis()
             return try {
                 val cuerpo = """{"contents":[{"role":"user","parts":[{"text":"Responde solo con la palabra: listo"}]}],"generationConfig":{"maxOutputTokens":1024}}"""
-                val req = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent")
-                    .header("x-goog-api-key", prefs.geminiKey)
+                val req = CuentaGoogle.autenticar(Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$modelo:generateContent"), prefs)
                     .post(cuerpo.toRequestBody("application/json".toMediaType()))
                     .build()
                 lento.newCall(req).execute().use { r ->

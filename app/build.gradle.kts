@@ -12,8 +12,10 @@ android {
         applicationId = "com.crishunk.eduapuntes"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.0"
+        // Misma numeración que los Releases de GitHub (v1.N): N es el número de compilación de Actions
+        val compilacion = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        versionCode = 100 + compilacion
+        versionName = if (compilacion > 0) "1.$compilacion" else "1.0-local"
         ndk {
             // Vosk trae librerías nativas; solo empaquetamos las de tablets/celulares ARM
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -35,6 +37,12 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+    packaging {
+        resources.excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+    }
 }
 
 dependencies {
@@ -54,4 +62,10 @@ dependencies {
     // Subtítulos en vivo sin internet
     implementation("com.alphacephei:vosk-android:0.3.47")
     implementation("net.java.dev.jna:jna:5.13.0@aar")
+
+    // Leer el texto de las lecturas en PDF sin internet
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
