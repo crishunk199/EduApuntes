@@ -49,7 +49,8 @@ App de Android para grabar tus clases por materia, ver en vivo lo que se está g
 1. Abre el link de arriba en la tablet e instala el APK. Si pregunta, permite instalar apps de origen desconocido.
 3. En la app, ☰ → **Ajustes**:
    - **Descargar modelo de voz** (39 MB, una sola vez, con internet).
-   - Elige **Google Gemini** (recomendado: solo necesitas tu cuenta de Google). Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.
+   - **Opción A, entrar con tu cuenta de Google:** en Ajustes → *O inicia sesión con tu cuenta de Google* → *Ver los pasos*. Una sola vez creas un proyecto gratis en Google Cloud con un cliente «App de escritorio», pasas su JSON a la tablet y tocas **Entrar con Google**. No hace falta clave.
+   - **Opción B, clave:** elige **Google Gemini**. Abre <https://aistudio.google.com/apikey>, toca *Create API key*, pega la clave en la app, toca **Probar** y luego **Guardar**. Groq queda como alternativa.
 4. En Huawei: Ajustes → Batería → Inicio de aplicaciones → EduApuntes en *manual* con todo activado.
 
 ## Notas

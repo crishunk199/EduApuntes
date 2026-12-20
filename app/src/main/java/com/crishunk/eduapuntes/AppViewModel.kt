@@ -432,6 +432,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { AvisoClase.programar(getApplication()) }
     }
 
+    /* ------------------------ Gemini con tu cuenta de Google ----------------------- */
+
+    var googleCorreo by mutableStateOf(prefs.googleCorreo); private set
+    var googleCliente by mutableStateOf(prefs.clienteGoogle); private set
+    var googleEstado by mutableStateOf<String?>(null); private set
+
+    fun cargarClienteGoogle(uri: android.net.Uri) {
+        try {
+            val txt = getApplication<android.app.Application>().contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+                ?: throw java.io.IOException("No se pudo abrir el archivo.")
+            val c = CuentaGoogle.leerCliente(txt)
+            if (c.clientId != prefs.clienteGoogle?.clientId) CuentaGoogle.cerrarSesionLocal(prefs)
+            prefs.clienteGoogle = c
+            googleCliente = c
+            googleCorreo = prefs.googleCorreo
+        } catch (e: Exception) {
+            error = e.message ?: e.toString()
+        }
+    }
+
+    /** Abre el navegador para iniciar sesión; [abrir] recibe la dirección */
+    fun entrarConGoogle(abrir: (String) -> Unit) {
+        if (googleEstado != null) return
+        googleEstado = "Abriendo el navegador…"
+        viewModelScope.launch {
+            try {
+                val correo = withContext(Dispatchers.IO) {
+                    CuentaGoogle.iniciarSesion(prefs,
+                        abrir = { url -> viewModelScope.launch { abrir(url) } },
+                        avance = { p -> viewModelScope.launch { googleEstado = p } })
+                }
+                googleCorreo = correo
+                if (prefs.proveedor != "gemini") prefs.proveedor = "gemini"
+                tieneClave = prefs.listo
+                aviso = "✓ Gemini ya usa tu cuenta de Google" + (if (correo.isNotBlank()) " ($correo)" else "") + ". Toca «Probar todas» para comprobarlo."
+            } catch (e: Exception) {
+                error = e.message ?: e.toString()
+            } finally {
+                googleEstado = null
+            }
+        }
+    }
+
+    fun salirDeGoogle() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { CuentaGoogle.cerrarSesion(prefs) }
+            googleCorreo = ""
+            tieneClave = prefs.listo
+        }
+    }
+
+    fun quitarClienteGoogle() {
+        salirDeGoogle()
+        prefs.clienteGoogle = null
+        googleCliente = null
+    }
+
     /* ------------------------------- Ajustes ------------------------------ */
 
     fun guardarAjustes(

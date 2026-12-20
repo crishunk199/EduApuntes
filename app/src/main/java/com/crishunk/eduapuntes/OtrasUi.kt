@@ -140,6 +140,7 @@ fun AjustesScreen(vm: AppViewModel, abrirMenu: () -> Unit) {
                     visualTransformation = PasswordVisualTransformation(), modifier = Modifier.weight(1f))
                 TextButton(onClick = { abrir("https://aistudio.google.com/apikey") }) { Text("Abrir") }
             }
+            ConGoogle(vm)
 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,5 +336,63 @@ private fun TusDatos(vm: AppViewModel) {
             confirmButton = { TextButton(onClick = { restaurar = null; vm.importarRespaldo(uri) }) { Text("Restaurar") } },
             dismissButton = { TextButton(onClick = { restaurar = null }) { Text("Cancelar") } }
         )
+    }
+}
+
+/* ================= Ajustes: Gemini con tu cuenta de Google (OAuth) ================= */
+
+@Composable
+private fun ConGoogle(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    fun abrir(url: String) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) vm.cargarClienteGoogle(uri) }
+    var pasos by remember { mutableStateOf(false) }
+    val cliente = vm.googleCliente
+    val correo = vm.googleCorreo
+    val estado = vm.googleEstado
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("O inicia sesión con tu cuenta de Google", fontWeight = FontWeight.Bold)
+            when {
+                cliente != null && correo.isNotBlank() -> {
+                    Text("✓ Gemini usa tu cuenta: $correo")
+                    Text("No necesitas clave. Si un día deja de funcionar, toca «Entrar con Google» otra vez.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { vm.entrarConGoogle(::abrir) }, enabled = estado == null) { Text("Volver a entrar") }
+                        TextButton(onClick = { vm.salirDeGoogle() }) { Text("Cerrar sesión") }
+                    }
+                }
+                cliente != null -> {
+                    Text("Proyecto: ${cliente.proyecto.ifBlank { "(sin nombre)" }}", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { vm.entrarConGoogle(::abrir) }, enabled = estado == null, modifier = Modifier.fillMaxWidth()) {
+                        Text("Entrar con Google")
+                    }
+                    TextButton(onClick = { vm.quitarClienteGoogle() }) { Text("Usar otro archivo de cliente") }
+                }
+                else -> {
+                    Text("Se hace una sola vez en tu computadora (unos 10 min). Después solo tocas «Entrar con Google».",
+                        style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { pasos = !pasos }) { Text(if (pasos) "Ocultar pasos" else "Ver los pasos") }
+                    if (pasos) Text(
+                        """1. Abre console.cloud.google.com con tu cuenta y crea un proyecto (por ejemplo «EduApuntes»).
+2. Busca «Generative Language API» y toca «Habilitar».
+3. Ve a «Google Auth platform» → «Comenzar»: nombre de la app EduApuntes, tu correo, público «Externo».
+4. En «Público» → «Usuarios de prueba» agrega tu correo de Gmail. Si tocas «Publicar app», la sesión ya no se vence cada 7 días.
+5. En «Clientes» → «Crear cliente» → tipo «App de escritorio» → Crear → «Descargar JSON».
+6. Pasa ese archivo a la tablet (Drive o cable) y elígelo aquí abajo.""",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { abrir("https://console.cloud.google.com/projectcreate") }) { Text("Abrir Google Cloud") }
+                        Button(onClick = { elegir.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Elegir archivo JSON") }
+                    }
+                }
+            }
+            if (estado != null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(estado, style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }

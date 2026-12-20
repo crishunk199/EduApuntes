@@ -31,7 +31,7 @@ class Cascada(private val prefs: Prefs) {
     /** Proveedores configurados, en orden */
     val proveedores: List<IA> = buildList<IA> {
         val todos = buildList<IA> {
-            if (prefs.geminiKey.isNotBlank()) add(Gemini(prefs))
+            if (prefs.geminiListo) add(Gemini(prefs))
             if (prefs.mistralKey.isNotBlank()) add(Mistral(prefs.mistralKey))
             if (prefs.cfCuenta.isNotBlank() && prefs.cfToken.isNotBlank()) add(Cloudflare(prefs.cfCuenta, prefs.cfToken))
             if (prefs.apiKey.isNotBlank()) add(Groq(prefs))
